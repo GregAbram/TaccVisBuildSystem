@@ -1,0 +1,97 @@
+#!/bin/bash
+# pvo.bld — ParaView 6.1 superbuild (OSMesa/MPI, no GUI) for Vista (aarch64 / GH200)
+# Raytracing: OSPRay 2.12.0 (CPU, aarch64 ispc) + OptiX 9.1 (GPU)
+# OIDN disabled — cpuid x86 intrinsic, no aarch64 support
+# Usage: bash pvo.bld 2>&1 | tee bld.out
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SYSTEM=vista
+TREE="$(cd "$HERE/../.."   && pwd)"       # TaccParaviewBuildSystem/
+SOURCES="$TREE/sources"
+BUILD="$TREE/build/$SYSTEM"               # TaccParaviewBuildSystem/build/vista/
+
+# ── nproc limiter ─────────────────────────────────────────────────────────
+mkdir -p /tmp/nproc-wrapper
+printf '#!/bin/bash\necho 32\n' > /tmp/nproc-wrapper/nproc
+chmod +x /tmp/nproc-wrapper/nproc
+export PATH=/tmp/nproc-wrapper:$PATH
+
+# ── SameFileError fix ──────────────────────────────────────────────────────
+mkdir -p /tmp/py-fixup
+cat > /tmp/py-fixup/sitecustomize.py <<'EOF'
+import shutil as _shutil
+_orig = _shutil.copyfile
+def _safe(src, dst, **kw):
+    try: return _orig(src, dst, **kw)
+    except _shutil.SameFileError: pass
+_shutil.copyfile = _safe
+EOF
+export PYTHONPATH=/tmp/py-fixup${PYTHONPATH:+:$PYTHONPATH}
+
+source "$HERE/../${SYSTEM}.env"
+[[ "${BASH_SOURCE[0]}" == "${0}" ]] && set -euo pipefail
+
+# ── Sources ────────────────────────────────────────────────────────────────
+SRC="$SOURCES/paraview-superbuild"
+DEPSDIR="$SOURCES/$SYSTEM/deps/usr"
+ISPC_DIR="$SOURCES/$SYSTEM/deps/ispc-v1.21.0-linux.aarch64"
+OPTIXDIR="$SOURCES/$SYSTEM/NVIDIA-OptiX-SDK-9.1.0-linux64-aarch64"
+ISPC="$ISPC_DIR/bin/ispc"
+
+# ── Artifacts ─────────────────────────────────────────────────────────────
+QT6DIR="$BUILD/qt6"
+BLDDIR="$BUILD/paraview-osmesa/paraview-osmesa_build"
+PVDIR="$BUILD/paraview-osmesa-install"
+
+echo "SRC      $SRC"
+echo "BLDDIR   $BLDDIR"
+echo "PVDIR    $PVDIR"
+echo "OPTIXDIR $OPTIXDIR"
+echo "ISPC     $ISPC"
+
+export PATH="$ISPC_DIR/bin:$PATH"
+
+python3 "$HERE/../patch-ispc-aarch64.py" "$SRC"
+
+export PKG_CONFIG_PATH="$DEPSDIR/lib64/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+export LD_LIBRARY_PATH="$DEPSDIR/lib64:$QT6DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+mkdir -p "$BLDDIR"
+cd "$BLDDIR"
+
+cmake "$SRC" \
+  -G"Unix Makefiles" \
+  -DCMAKE_INSTALL_PREFIX="$PVDIR" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=gcc \
+  -DCMAKE_CXX_COMPILER=g++ \
+  -DCMAKE_PREFIX_PATH="$PVDIR" \
+  -DCMAKE_C_FLAGS="-fno-stack-protector" \
+  -DCMAKE_CXX_FLAGS="-fno-stack-protector" \
+  -DCMAKE_EXE_LINKER_FLAGS="-lssp -no-pie" \
+  -DCMAKE_SHARED_LINKER_FLAGS="-lssp" \
+  -DCMAKE_MODULE_LINKER_FLAGS="-lssp" \
+  -DENABLE_osmesa=ON \
+  -DENABLE_mpi=ON \
+  -DUSE_SYSTEM_mpi=ON \
+  -DENABLE_catalyst=ON \
+  -DENABLE_adios2=ON \
+  -DENABLE_netcdf=ON \
+  -DENABLE_cuda=ON \
+  -DUSE_NONFREE_COMPONENTS=ON \
+  -DENABLE_visrtx=OFF \
+  -DENABLE_nvidiamdl=OFF \
+  -DENABLE_nvidiaoptix=OFF \
+  -DENABLE_ospray=ON \
+  -DENABLE_embree=ON \
+  -DENABLE_ispc=ON \
+  -Dospray_SOURCE_SELECTION=2.12.0 \
+  -Dispc_SOURCE_SELECTION=2.12.0 \
+  -DENABLE_openimagedenoise=OFF \
+  -DPARAVIEW_EXTRA_CMAKE_ARGUMENTS=" \
+  -DVTK_MODULE_ENABLE_VTK_GUISupportQtHelp=NO; \
+  -DVTK_MODULE_ENABLE_VTK_RenderingRayTracing=YES; \
+  -DOptiX_INSTALL_DIR=${OPTIXDIR}; \
+  -DISPC_EXECUTABLE=${ISPC}"
+
+make -j10 install

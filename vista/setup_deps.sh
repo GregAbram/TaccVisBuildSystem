@@ -1,0 +1,150 @@
+#!/bin/bash
+# setup_deps.sh — Populate sources/vista/ for the Vista (aarch64 / GH200) build
+# Run ONCE from a login node (internet access required) before qt6.bld / pv.bld.
+#
+# Sets up:
+#   sources/vista/deps/usr/                         XCB/xkb devel RPMs (Rocky 9 aarch64)
+#   sources/vista/deps/ispc-v1.21.0-linux.aarch64/  ISPC compiler binary
+#   sources/vista/NVIDIA-OptiX-SDK-9.1.0-*/         OptiX SDK (must be obtained separately)
+#   sources/paraview-superbuild/                     ParaView superbuild git clone (shared)
+#   sources/qt-everywhere-src-6.8.3/                Qt source (shared)
+#
+# Usage: bash setup_deps.sh [--skip-qt] [--skip-pvsrc]
+#
+# NOTE: The OptiX SDK requires an NVIDIA developer account and cannot be
+# downloaded automatically. After running this script, download:
+#   NVIDIA-OptiX-SDK-9.1.0-linux64-aarch64.sh
+# from https://developer.nvidia.com/designworks/optix/downloads/legacy
+# and run:
+#   bash NVIDIA-OptiX-SDK-9.1.0-linux64-aarch64.sh --skip-license \
+#        --prefix=<TVBS>/sources/vista/NVIDIA-OptiX-SDK-9.1.0-linux64-aarch64
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TREE="$(cd "$HERE/.."  && pwd)"           # TaccParaviewBuildSystem/
+SOURCES="$TREE/sources"
+SRC_SYS="$SOURCES/vista"
+DEPSDIR="$SRC_SYS/deps"
+
+mkdir -p "$DEPSDIR"
+
+SKIP_QT=0; SKIP_PVSRC=0
+for arg in "$@"; do
+    case "$arg" in
+        --skip-qt)    SKIP_QT=1 ;;
+        --skip-pvsrc) SKIP_PVSRC=1 ;;
+    esac
+done
+
+# ── XCB/xkb deps (Rocky 9 aarch64) ───────────────────────────────────────
+echo "[setup_deps] Fetching XCB/xkb RPMs for vista (Rocky 9 aarch64)..."
+cd "$DEPSDIR"
+
+APPSTREAM=https://dl.rockylinux.org/pub/rocky/9/AppStream/aarch64/os/Packages
+CRB=https://dl.rockylinux.org/pub/rocky/9/CRB/aarch64/os/Packages
+
+if [[ ! -f usr/lib64/libxcb.so ]]; then
+    curl -fsSLO ${APPSTREAM}/l/libxcb-1.13.1-9.el9.aarch64.rpm
+    curl -fsSLO ${APPSTREAM}/l/libxcb-devel-1.13.1-9.el9.aarch64.rpm
+    curl -fsSLO ${APPSTREAM}/l/libX11-xcb-1.7.0-11.el9.aarch64.rpm
+    curl -fsSLO ${APPSTREAM}/l/libxkbcommon-1.0.3-4.el9.aarch64.rpm
+    curl -fsSLO ${APPSTREAM}/l/libxkbcommon-devel-1.0.3-4.el9.aarch64.rpm
+    curl -fsSLO ${APPSTREAM}/l/libxkbcommon-x11-1.0.3-4.el9.aarch64.rpm
+    curl -fsSLO ${APPSTREAM}/x/xcb-util-0.4.0-19.el9.aarch64.rpm
+    curl -fsSLO ${APPSTREAM}/x/xcb-util-cursor-0.1.4-3.el9.aarch64.rpm
+    curl -fsSLO ${APPSTREAM}/x/xcb-util-cursor-devel-0.1.4-3.el9.aarch64.rpm
+    curl -fsSLO ${APPSTREAM}/x/xcb-util-image-0.4.0-19.el9.0.1.aarch64.rpm
+    curl -fsSLO ${APPSTREAM}/x/xcb-util-image-devel-0.4.0-19.el9.0.1.aarch64.rpm
+    curl -fsSLO ${APPSTREAM}/x/xcb-util-keysyms-0.4.0-17.el9.aarch64.rpm
+    curl -fsSLO ${APPSTREAM}/x/xcb-util-renderutil-0.3.9-20.el9.0.1.aarch64.rpm
+    curl -fsSLO ${APPSTREAM}/x/xcb-util-renderutil-devel-0.3.9-20.el9.0.1.aarch64.rpm
+    curl -fsSLO ${APPSTREAM}/x/xcb-util-wm-0.4.1-22.el9.aarch64.rpm
+    curl -fsSLO ${CRB}/x/xcb-util-devel-0.4.0-19.el9.aarch64.rpm
+    curl -fsSLO ${CRB}/x/xcb-util-keysyms-devel-0.4.0-17.el9.aarch64.rpm
+    curl -fsSLO ${CRB}/x/xcb-util-wm-devel-0.4.1-22.el9.aarch64.rpm
+    curl -fsSLO ${CRB}/l/libxkbcommon-x11-devel-1.0.3-4.el9.aarch64.rpm
+
+    echo "[setup_deps] Extracting RPMs..."
+    for rpm in *.rpm; do
+        rpm2cpio "$rpm" | cpio -idmv 2>/dev/null
+    done
+
+    PCDIR="$DEPSDIR/usr/lib64/pkgconfig"
+    mkdir -p "$PCDIR"
+    cat > "$PCDIR/xkbcommon-x11.pc" <<EOF
+prefix=${DEPSDIR}/usr
+exec_prefix=\${prefix}
+libdir=\${exec_prefix}/lib64
+includedir=\${prefix}/include
+Name: xkbcommon-x11
+Description: XKB library for X11, using xcb
+Version: 1.0.3
+Requires.private: xcb xcb-xkb xkbcommon
+Libs: -L\${libdir} -lxkbcommon-x11
+Cflags: -I\${includedir}
+EOF
+    echo "[setup_deps] XCB deps extracted."
+else
+    echo "[setup_deps] XCB deps already present — skipping"
+fi
+
+# ── ispc 1.21.0 (aarch64) ────────────────────────────────────────────────
+ISPC_DIR="$DEPSDIR/ispc-v1.21.0-linux.aarch64"
+if [[ ! -f "$ISPC_DIR/bin/ispc" ]]; then
+    echo "[setup_deps] Fetching ispc 1.21.0 aarch64..."
+    cd "$DEPSDIR"
+    curl -fsSLO https://github.com/ispc/ispc/releases/download/v1.21.0/ispc-v1.21.0-linux.aarch64.tar.gz
+    tar xf ispc-v1.21.0-linux.aarch64.tar.gz
+    rm  -f ispc-v1.21.0-linux.aarch64.tar.gz
+    echo "[setup_deps] ispc installed at $ISPC_DIR/bin/ispc"
+else
+    echo "[setup_deps] ispc already present"
+fi
+
+# ── OptiX SDK (manual step) ───────────────────────────────────────────────
+OPTIX_DIR="$SRC_SYS/NVIDIA-OptiX-SDK-9.1.0-linux64-aarch64"
+if [[ ! -d "$OPTIX_DIR" ]]; then
+    echo ""
+    echo "[setup_deps] WARNING: OptiX SDK not found at:"
+    echo "    $OPTIX_DIR"
+    echo "  Download NVIDIA-OptiX-SDK-9.1.0-linux64-aarch64.sh from:"
+    echo "    https://developer.nvidia.com/designworks/optix/downloads/legacy"
+    echo "  Then run:"
+    echo "    bash NVIDIA-OptiX-SDK-9.1.0-linux64-aarch64.sh --skip-license --prefix=$OPTIX_DIR"
+    echo ""
+fi
+
+cd "$TREE"
+
+# ── ParaView superbuild source (shared) ───────────────────────────────────
+if [[ $SKIP_PVSRC -eq 0 ]]; then
+    PV_SRC="$SOURCES/paraview-superbuild"
+    if [[ ! -d "$PV_SRC/.git" ]]; then
+        echo "[setup_deps] Cloning paraview-superbuild..."
+        git clone --depth 1 \
+            https://gitlab.kitware.com/paraview/paraview-superbuild.git "$PV_SRC"
+        cd "$PV_SRC" && git submodule update --init --recursive && cd "$TREE"
+    else
+        echo "[setup_deps] paraview-superbuild already cloned"
+    fi
+fi
+
+# ── Qt 6.8.3 source (shared) ──────────────────────────────────────────────
+if [[ $SKIP_QT -eq 0 ]]; then
+    QT_SRC="$SOURCES/qt-everywhere-src-6.8.3"
+    if [[ ! -d "$QT_SRC" ]]; then
+        echo "[setup_deps] Downloading Qt 6.8.3 source..."
+        cd "$SOURCES"
+        curl -fsSLO https://download.qt.io/archive/qt/6.8/6.8.3/single/qt-everywhere-src-6.8.3.tar.xz
+        tar xf qt-everywhere-src-6.8.3.tar.xz && rm -f qt-everywhere-src-6.8.3.tar.xz
+        cd "$TREE"
+    else
+        echo "[setup_deps] Qt source already present"
+    fi
+fi
+
+echo ""
+echo "[setup_deps] vista sources ready:"
+echo "  xcb deps : $DEPSDIR/usr/"
+echo "  ispc     : $ISPC_DIR/bin/ispc"
+echo "  optix    : $OPTIX_DIR  $( [[ -d $OPTIX_DIR ]] && echo '✓' || echo '← MISSING (see above)' )"

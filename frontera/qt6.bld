@@ -1,0 +1,43 @@
+#!/bin/bash
+# qt6.bld — Qt 6.8.3 build for Frontera
+# Usage: bash qt6.bld 2>&1 | tee qt6.out
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SYSTEM=frontera
+TREE="$(cd "$HERE/.."  && pwd)"           # TaccParaviewBuildSystem/
+SOURCES="$TREE/sources"
+BUILD="$TREE/build/$SYSTEM"               # TaccParaviewBuildSystem/build/frontera/
+
+source "$HERE/${SYSTEM}.env"
+ml cmake/3.24.2   # Qt 6.8.3 requires cmake < 3.29 on Frontera
+
+QT_SRC="$SOURCES/qt-everywhere-src-6.8.3"
+QT6DIR="$BUILD/qt6"
+DEPSDIR="$SOURCES/$SYSTEM/deps/usr"
+BUILD_DIR="$BUILD/qt6-build"
+
+mkdir -p "$BUILD_DIR"
+cd "$BUILD_DIR"
+
+cmake "$QT_SRC" \
+  -G"Unix Makefiles" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX="$QT6DIR" \
+  -DCMAKE_PREFIX_PATH="$DEPSDIR" \
+  -DCMAKE_EXE_LINKER_FLAGS="-lssp -no-pie" \
+  -DCMAKE_SHARED_LINKER_FLAGS="-lssp" \
+  -DCMAKE_MODULE_LINKER_FLAGS="-lssp" \
+  -DCMAKE_C_FLAGS="-fno-stack-protector" \
+  -DCMAKE_CXX_FLAGS="-fno-stack-protector" \
+  -DQT_BUILD_EXAMPLES=OFF \
+  -DQT_BUILD_TESTS=OFF \
+  -DBUILD_qtwebengine=OFF \
+  -DBUILD_qtwebchannel=OFF \
+  -DBUILD_qtwebsockets=OFF \
+  -DBUILD_qtsvg=ON \
+  -DBUILD_qttools=ON \
+  -DBUILD_qtmultimedia=ON \
+  -DQT_FEATURE_sql_psql=OFF \
+  -DQT_FEATURE_system_freetype=OFF
+
+make -j3 install
