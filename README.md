@@ -129,36 +129,15 @@ Both systems run Rocky 8 x86_64 and use identical RPM sets. Versions are resolve
 
 ### vista — Rocky 9 aarch64
 
-Exact versions are pinned (Rocky 9 package set is stable; dynamic scraping was not needed).
+Versions are resolved dynamically by scraping the Rocky mirror directory listings (same approach as ls6/stampede3 — pinned versions went stale when Rocky 9 updated packages).
 
 **AppStream** (`https://dl.rockylinux.org/pub/rocky/9/AppStream/aarch64/os/Packages/`):
-
-| RPM |
-|---|
-| `libxcb-1.13.1-9.el9.aarch64.rpm` |
-| `libxcb-devel-1.13.1-9.el9.aarch64.rpm` |
-| `libX11-xcb-1.7.0-11.el9.aarch64.rpm` |
-| `libxkbcommon-1.0.3-4.el9.aarch64.rpm` |
-| `libxkbcommon-devel-1.0.3-4.el9.aarch64.rpm` |
-| `libxkbcommon-x11-1.0.3-4.el9.aarch64.rpm` |
-| `xcb-util-0.4.0-19.el9.aarch64.rpm` |
-| `xcb-util-cursor-0.1.4-3.el9.aarch64.rpm` |
-| `xcb-util-cursor-devel-0.1.4-3.el9.aarch64.rpm` |
-| `xcb-util-image-0.4.0-19.el9.0.1.aarch64.rpm` |
-| `xcb-util-image-devel-0.4.0-19.el9.0.1.aarch64.rpm` |
-| `xcb-util-keysyms-0.4.0-17.el9.aarch64.rpm` |
-| `xcb-util-renderutil-0.3.9-20.el9.0.1.aarch64.rpm` |
-| `xcb-util-renderutil-devel-0.3.9-20.el9.0.1.aarch64.rpm` |
-| `xcb-util-wm-0.4.1-22.el9.aarch64.rpm` |
+`libxcb`, `libxcb-devel`, `libX11-xcb`, `libxkbcommon`, `libxkbcommon-devel`, `libxkbcommon-x11`,
+`xcb-util`, `xcb-util-cursor`, `xcb-util-cursor-devel`, `xcb-util-image`, `xcb-util-image-devel`,
+`xcb-util-keysyms`, `xcb-util-renderutil`, `xcb-util-renderutil-devel`, `xcb-util-wm`
 
 **CRB** (`https://dl.rockylinux.org/pub/rocky/9/CRB/aarch64/os/Packages/`):
-
-| RPM |
-|---|
-| `xcb-util-devel-0.4.0-19.el9.aarch64.rpm` |
-| `xcb-util-keysyms-devel-0.4.0-17.el9.aarch64.rpm` |
-| `xcb-util-wm-devel-0.4.1-22.el9.aarch64.rpm` |
-| `libxkbcommon-x11-devel-1.0.3-4.el9.aarch64.rpm` |
+`xcb-util-devel`, `xcb-util-keysyms-devel`, `xcb-util-wm-devel`, `libxkbcommon-x11-devel`
 
 ---
 

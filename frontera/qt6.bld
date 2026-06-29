@@ -4,7 +4,7 @@
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SYSTEM=frontera
-TREE="$(cd "$HERE/.."  && pwd)"           # TaccParaviewBuildSystem/
+TREE="$(realpath "$(cd "$HERE/.." && pwd)")"  # TaccParaviewBuildSystem/ (symlinks resolved)
 SOURCES="$TREE/sources"
 BUILD="$TREE/build/$SYSTEM"               # TaccParaviewBuildSystem/build/frontera/
 

@@ -34,7 +34,7 @@ cd "$DEPSDIR"
 
 RPM_URL="https://ftp.vcu.edu/pub/gnu_linux/epel/7Server/x86_64/Packages/x/xcb-util-cursor-0.1.2-2.el7.x86_64.rpm"
 if [[ ! -f usr/lib64/libxcb-cursor.so.0 ]]; then
-    curl -fsSLo xcb-util-cursor.rpm "$RPM_URL"
+    curl -fsSLko xcb-util-cursor.rpm "$RPM_URL"  # -k: VCU mirror has cert CN mismatch
     rpm2cpio xcb-util-cursor.rpm | cpio -idmv 2>/dev/null
     rm -f xcb-util-cursor.rpm
     echo "[setup_deps] xcb-util-cursor extracted to $DEPSDIR/usr/"
@@ -44,38 +44,41 @@ fi
 
 cd "$TREE"
 
-# ── ParaView superbuild source ─────────────────────────────────────────────
-# Shared across all systems; clone once into sources/paraview-superbuild/.
+# ── Shared sources (locked against concurrent setup_deps on other systems) ──
+# If another system's setup_deps.sh is already downloading pvsrc or Qt source,
+# this flock will block until it finishes (up to 2 hours).
 PV_SRC="$SOURCES/paraview-superbuild"
-if [[ $SKIP_PVSRC -eq 0 ]]; then
-    if [[ ! -d "$PV_SRC/.git" ]]; then
-        echo "[setup_deps] Cloning paraview-superbuild..."
-        git clone --depth 1 \
-            https://gitlab.kitware.com/paraview/paraview-superbuild.git \
-            "$PV_SRC"
-        cd "$PV_SRC"
-        git submodule update --init --recursive
-        cd "$TREE"
-    else
-        echo "[setup_deps] paraview-superbuild already cloned — skipping"
-    fi
-fi
-
-# ── Qt 6.8.3 source ────────────────────────────────────────────────────────
-# Shared across all systems; download once into sources/qt-everywhere-src-6.8.3/.
 QT_SRC="$SOURCES/qt-everywhere-src-6.8.3"
-if [[ $SKIP_QT -eq 0 ]]; then
-    if [[ ! -d "$QT_SRC" ]]; then
-        echo "[setup_deps] Downloading Qt 6.8.3 source..."
-        cd "$SOURCES"
-        curl -fsSLO https://download.qt.io/archive/qt/6.8/6.8.3/single/qt-everywhere-src-6.8.3.tar.xz
-        tar xf qt-everywhere-src-6.8.3.tar.xz
-        rm  -f qt-everywhere-src-6.8.3.tar.xz
-        cd "$TREE"
-    else
-        echo "[setup_deps] Qt source already present — skipping"
+mkdir -p "$SOURCES"
+(
+    flock -x -w 7200 9 || { echo "[setup_deps] ERROR: timed out waiting for shared-sources lock"; exit 1; }
+    echo "[setup_deps] acquired shared-sources lock"
+
+    if [[ $SKIP_PVSRC -eq 0 ]]; then
+        if [[ ! -d "$PV_SRC/.git" ]]; then
+            echo "[setup_deps] Cloning paraview-superbuild..."
+            git clone --depth 1 \
+                https://gitlab.kitware.com/paraview/paraview-superbuild.git "$PV_SRC"
+            cd "$PV_SRC" && git submodule update --init --recursive && cd "$TREE"
+        else
+            echo "[setup_deps] paraview-superbuild already cloned — skipping"
+        fi
     fi
-fi
+
+    if [[ $SKIP_QT -eq 0 ]]; then
+        if [[ ! -d "$QT_SRC" ]]; then
+            echo "[setup_deps] Downloading Qt 6.8.3 source..."
+            cd "$SOURCES"
+            curl -fsSLO https://download.qt.io/archive/qt/6.8/6.8.3/single/qt-everywhere-src-6.8.3.tar.xz
+            tar xf qt-everywhere-src-6.8.3.tar.xz
+            rm  -f qt-everywhere-src-6.8.3.tar.xz
+            cd "$TREE"
+        else
+            echo "[setup_deps] Qt source already present — skipping"
+        fi
+    fi
+
+) 9>"$SOURCES/.shared-sources.lock"
 
 echo ""
 echo "[setup_deps] frontera sources ready:"

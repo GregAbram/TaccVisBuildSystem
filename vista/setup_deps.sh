@@ -26,8 +26,6 @@ SOURCES="$TREE/sources"
 SRC_SYS="$SOURCES/vista"
 DEPSDIR="$SRC_SYS/deps"
 
-mkdir -p "$DEPSDIR"
-
 SKIP_QT=0; SKIP_PVSRC=0
 for arg in "$@"; do
     case "$arg" in
@@ -38,31 +36,49 @@ done
 
 # ── XCB/xkb deps (Rocky 9 aarch64) ───────────────────────────────────────
 echo "[setup_deps] Fetching XCB/xkb RPMs for vista (Rocky 9 aarch64)..."
-cd "$DEPSDIR"
+mkdir -p "$DEPSDIR"
+cd "$DEPSDIR" || { echo "ERROR: could not cd to $DEPSDIR"; exit 1; }
 
-APPSTREAM=https://dl.rockylinux.org/pub/rocky/9/AppStream/aarch64/os/Packages
-CRB=https://dl.rockylinux.org/pub/rocky/9/CRB/aarch64/os/Packages
+ARCH=aarch64
+APPSTREAM="https://dl.rockylinux.org/pub/rocky/9/AppStream/${ARCH}/os/Packages"
+CRB="https://dl.rockylinux.org/pub/rocky/9/CRB/${ARCH}/os/Packages"
+
+# Scrape the mirror directory listing for each package name and grab the
+# latest matching RPM — same approach as ls6/stampede3 to avoid hardcoded
+# version strings going stale when Rocky updates packages.
+fetch_pkg() {
+    local repo="$1" letterdir="$2" pkgname="$3"
+    local listing_url="${repo}/${letterdir}/"
+    local fname
+    fname=$(curl -fsL "$listing_url" \
+        | grep -oE "${pkgname}-[0-9][^\"]*\.${ARCH}\.rpm" \
+        | sort -V | tail -n1 || true)
+    [[ -z "$fname" ]] && { echo "  !! not found: $pkgname"; return 0; }
+    [[ -f "$fname" ]]  && { echo "  have $fname"; return 0; }
+    echo "  fetching $fname"
+    curl -fsSLO "${listing_url}${fname}"
+}
 
 if [[ ! -f usr/lib64/libxcb.so ]]; then
-    curl -fsSLO ${APPSTREAM}/l/libxcb-1.13.1-9.el9.aarch64.rpm
-    curl -fsSLO ${APPSTREAM}/l/libxcb-devel-1.13.1-9.el9.aarch64.rpm
-    curl -fsSLO ${APPSTREAM}/l/libX11-xcb-1.7.0-11.el9.aarch64.rpm
-    curl -fsSLO ${APPSTREAM}/l/libxkbcommon-1.0.3-4.el9.aarch64.rpm
-    curl -fsSLO ${APPSTREAM}/l/libxkbcommon-devel-1.0.3-4.el9.aarch64.rpm
-    curl -fsSLO ${APPSTREAM}/l/libxkbcommon-x11-1.0.3-4.el9.aarch64.rpm
-    curl -fsSLO ${APPSTREAM}/x/xcb-util-0.4.0-19.el9.aarch64.rpm
-    curl -fsSLO ${APPSTREAM}/x/xcb-util-cursor-0.1.4-3.el9.aarch64.rpm
-    curl -fsSLO ${APPSTREAM}/x/xcb-util-cursor-devel-0.1.4-3.el9.aarch64.rpm
-    curl -fsSLO ${APPSTREAM}/x/xcb-util-image-0.4.0-19.el9.0.1.aarch64.rpm
-    curl -fsSLO ${APPSTREAM}/x/xcb-util-image-devel-0.4.0-19.el9.0.1.aarch64.rpm
-    curl -fsSLO ${APPSTREAM}/x/xcb-util-keysyms-0.4.0-17.el9.aarch64.rpm
-    curl -fsSLO ${APPSTREAM}/x/xcb-util-renderutil-0.3.9-20.el9.0.1.aarch64.rpm
-    curl -fsSLO ${APPSTREAM}/x/xcb-util-renderutil-devel-0.3.9-20.el9.0.1.aarch64.rpm
-    curl -fsSLO ${APPSTREAM}/x/xcb-util-wm-0.4.1-22.el9.aarch64.rpm
-    curl -fsSLO ${CRB}/x/xcb-util-devel-0.4.0-19.el9.aarch64.rpm
-    curl -fsSLO ${CRB}/x/xcb-util-keysyms-devel-0.4.0-17.el9.aarch64.rpm
-    curl -fsSLO ${CRB}/x/xcb-util-wm-devel-0.4.1-22.el9.aarch64.rpm
-    curl -fsSLO ${CRB}/l/libxkbcommon-x11-devel-1.0.3-4.el9.aarch64.rpm
+    fetch_pkg "$APPSTREAM" l libxcb
+    fetch_pkg "$APPSTREAM" l libxcb-devel
+    fetch_pkg "$APPSTREAM" l libX11-xcb
+    fetch_pkg "$APPSTREAM" l libxkbcommon
+    fetch_pkg "$APPSTREAM" l libxkbcommon-devel
+    fetch_pkg "$APPSTREAM" l libxkbcommon-x11
+    fetch_pkg "$APPSTREAM" x xcb-util
+    fetch_pkg "$APPSTREAM" x xcb-util-cursor
+    fetch_pkg "$APPSTREAM" x xcb-util-cursor-devel
+    fetch_pkg "$APPSTREAM" x xcb-util-image
+    fetch_pkg "$APPSTREAM" x xcb-util-image-devel
+    fetch_pkg "$APPSTREAM" x xcb-util-keysyms
+    fetch_pkg "$APPSTREAM" x xcb-util-renderutil
+    fetch_pkg "$APPSTREAM" x xcb-util-renderutil-devel
+    fetch_pkg "$APPSTREAM" x xcb-util-wm
+    fetch_pkg "$CRB"       x xcb-util-devel
+    fetch_pkg "$CRB"       x xcb-util-keysyms-devel
+    fetch_pkg "$CRB"       x xcb-util-wm-devel
+    fetch_pkg "$CRB"       l libxkbcommon-x11-devel
 
     echo "[setup_deps] Extracting RPMs..."
     for rpm in *.rpm; do
@@ -116,32 +132,38 @@ fi
 
 cd "$TREE"
 
-# ── ParaView superbuild source (shared) ───────────────────────────────────
-if [[ $SKIP_PVSRC -eq 0 ]]; then
-    PV_SRC="$SOURCES/paraview-superbuild"
-    if [[ ! -d "$PV_SRC/.git" ]]; then
-        echo "[setup_deps] Cloning paraview-superbuild..."
-        git clone --depth 1 \
-            https://gitlab.kitware.com/paraview/paraview-superbuild.git "$PV_SRC"
-        cd "$PV_SRC" && git submodule update --init --recursive && cd "$TREE"
-    else
-        echo "[setup_deps] paraview-superbuild already cloned"
-    fi
-fi
+# ── Shared sources (locked against concurrent setup_deps on other systems) ──
+PV_SRC="$SOURCES/paraview-superbuild"
+QT_SRC="$SOURCES/qt-everywhere-src-6.8.3"
+mkdir -p "$SOURCES"
+(
+    flock -x -w 7200 9 || { echo "[setup_deps] ERROR: timed out waiting for shared-sources lock"; exit 1; }
+    echo "[setup_deps] acquired shared-sources lock"
 
-# ── Qt 6.8.3 source (shared) ──────────────────────────────────────────────
-if [[ $SKIP_QT -eq 0 ]]; then
-    QT_SRC="$SOURCES/qt-everywhere-src-6.8.3"
-    if [[ ! -d "$QT_SRC" ]]; then
-        echo "[setup_deps] Downloading Qt 6.8.3 source..."
-        cd "$SOURCES"
-        curl -fsSLO https://download.qt.io/archive/qt/6.8/6.8.3/single/qt-everywhere-src-6.8.3.tar.xz
-        tar xf qt-everywhere-src-6.8.3.tar.xz && rm -f qt-everywhere-src-6.8.3.tar.xz
-        cd "$TREE"
-    else
-        echo "[setup_deps] Qt source already present"
+    if [[ $SKIP_PVSRC -eq 0 ]]; then
+        if [[ ! -d "$PV_SRC/.git" ]]; then
+            echo "[setup_deps] Cloning paraview-superbuild..."
+            git clone --depth 1 \
+                https://gitlab.kitware.com/paraview/paraview-superbuild.git "$PV_SRC"
+            cd "$PV_SRC" && git submodule update --init --recursive && cd "$TREE"
+        else
+            echo "[setup_deps] paraview-superbuild already cloned"
+        fi
     fi
-fi
+
+    if [[ $SKIP_QT -eq 0 ]]; then
+        if [[ ! -d "$QT_SRC" ]]; then
+            echo "[setup_deps] Downloading Qt 6.8.3 source..."
+            cd "$SOURCES"
+            curl -fsSLO https://download.qt.io/archive/qt/6.8/6.8.3/single/qt-everywhere-src-6.8.3.tar.xz
+            tar xf qt-everywhere-src-6.8.3.tar.xz && rm -f qt-everywhere-src-6.8.3.tar.xz
+            cd "$TREE"
+        else
+            echo "[setup_deps] Qt source already present"
+        fi
+    fi
+
+) 9>"$SOURCES/.shared-sources.lock"
 
 echo ""
 echo "[setup_deps] vista sources ready:"

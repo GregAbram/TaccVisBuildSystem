@@ -18,8 +18,6 @@ SRC_SYS="$SOURCES/ls6"
 DEPSDIR="$SRC_SYS/deps"
 TOOLS="$SRC_SYS/tools"
 
-mkdir -p "$DEPSDIR" "$TOOLS/bin"
-
 SKIP_QT=0; SKIP_PVSRC=0
 for arg in "$@"; do
     case "$arg" in
@@ -31,7 +29,8 @@ done
 # ── XCB/xkb deps (Rocky 8 x86_64) ────────────────────────────────────────
 # Qt6 xcb platform plugin needs these; they're not installed on ls6 login/compute nodes.
 echo "[setup_deps] Fetching XCB/xkb RPMs for ls6 (Rocky 8 x86_64)..."
-cd "$DEPSDIR"
+mkdir -p "$DEPSDIR" "$TOOLS/bin"
+cd "$DEPSDIR" || { echo "ERROR: could not cd to $DEPSDIR (mkdir exit $?)"; exit 1; }
 
 ARCH=x86_64
 APPSTREAM="https://dl.rockylinux.org/pub/rocky/8/AppStream/${ARCH}/os/Packages"
@@ -153,33 +152,39 @@ fi
 
 cd "$TREE"
 
-# ── ParaView superbuild source (shared) ───────────────────────────────────
-if [[ $SKIP_PVSRC -eq 0 ]]; then
-    PV_SRC="$SOURCES/paraview-superbuild"
-    if [[ ! -d "$PV_SRC/.git" ]]; then
-        echo "[setup_deps] Cloning paraview-superbuild..."
-        git clone --depth 1 \
-            https://gitlab.kitware.com/paraview/paraview-superbuild.git "$PV_SRC"
-        cd "$PV_SRC" && git submodule update --init --recursive && cd "$TREE"
-    else
-        echo "[setup_deps] paraview-superbuild already cloned"
-    fi
-fi
+# ── Shared sources (locked against concurrent setup_deps on other systems) ──
+PV_SRC="$SOURCES/paraview-superbuild"
+QT_SRC="$SOURCES/qt-everywhere-src-6.8.3"
+mkdir -p "$SOURCES"
+(
+    flock -x -w 7200 9 || { echo "[setup_deps] ERROR: timed out waiting for shared-sources lock"; exit 1; }
+    echo "[setup_deps] acquired shared-sources lock"
 
-# ── Qt 6.8.3 source (shared) ──────────────────────────────────────────────
-if [[ $SKIP_QT -eq 0 ]]; then
-    QT_SRC="$SOURCES/qt-everywhere-src-6.8.3"
-    if [[ ! -d "$QT_SRC" ]]; then
-        echo "[setup_deps] Downloading Qt 6.8.3 source..."
-        cd "$SOURCES"
-        curl -fsSLO https://download.qt.io/archive/qt/6.8/6.8.3/single/qt-everywhere-src-6.8.3.tar.xz
-        tar xf qt-everywhere-src-6.8.3.tar.xz
-        rm  -f qt-everywhere-src-6.8.3.tar.xz
-        cd "$TREE"
-    else
-        echo "[setup_deps] Qt source already present"
+    if [[ $SKIP_PVSRC -eq 0 ]]; then
+        if [[ ! -d "$PV_SRC/.git" ]]; then
+            echo "[setup_deps] Cloning paraview-superbuild..."
+            git clone --depth 1 \
+                https://gitlab.kitware.com/paraview/paraview-superbuild.git "$PV_SRC"
+            cd "$PV_SRC" && git submodule update --init --recursive && cd "$TREE"
+        else
+            echo "[setup_deps] paraview-superbuild already cloned"
+        fi
     fi
-fi
+
+    if [[ $SKIP_QT -eq 0 ]]; then
+        if [[ ! -d "$QT_SRC" ]]; then
+            echo "[setup_deps] Downloading Qt 6.8.3 source..."
+            cd "$SOURCES"
+            curl -fsSLO https://download.qt.io/archive/qt/6.8/6.8.3/single/qt-everywhere-src-6.8.3.tar.xz
+            tar xf qt-everywhere-src-6.8.3.tar.xz
+            rm  -f qt-everywhere-src-6.8.3.tar.xz
+            cd "$TREE"
+        else
+            echo "[setup_deps] Qt source already present"
+        fi
+    fi
+
+) 9>"$SOURCES/.shared-sources.lock"
 
 echo ""
 echo "[setup_deps] ls6 sources ready:"
