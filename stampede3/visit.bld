@@ -1,0 +1,201 @@
+#!/bin/bash
+# visit.bld — Build VisIt 3.5.0 on Stampede3 (Rocky 8/9, x86_64, intel/24.0 + impi/21.11)
+#
+# Usage: bash visit.bld [2>&1 | tee bld.out]
+# Run as a batch job.  Requires setup_deps.sh first.
+set -euo pipefail
+
+HERE="$(realpath "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)")"
+TREE="$(realpath "$(cd "$HERE/.." && pwd)")"
+SOURCES="$TREE/sources"
+BUILD="$TREE/build/stampede3"
+INSTALL="$BUILD/install"
+LOGDIR="$BUILD/logs"
+DEPS_USR="$SOURCES/stampede3/deps/usr"
+
+# ── Sanity checks ─────────────────────────────────────────────────────────────
+[[ -f "$BUILD/src/src/CMakeLists.txt" ]] || {
+    echo "[visit.bld] ERROR: $BUILD/src/ not populated — run setup_deps.sh first"; exit 1; }
+[[ -f "$BUILD/visit/src/CMakeLists.txt" ]] || {
+    echo "[visit.bld] ERROR: $BUILD/visit/ not populated — run setup_deps.sh first"; exit 1; }
+[[ -d "$DEPS_USR/include" ]] || {
+    echo "[visit.bld] ERROR: $DEPS_USR not populated — run setup_deps.sh first"; exit 1; }
+
+# ── Environment ───────────────────────────────────────────────────────────────
+source "$HERE/stampede3.env"
+
+echo "[visit.bld] Loaded modules:"
+module list 2>&1
+
+export CC=gcc CXX=g++
+echo "[visit.bld] CC=$CC  CXX=$CXX  $(gcc --version | head -1)"
+
+export CMAKE_VERSION="3.24.4"
+JOBS=8
+
+# intel/24.0 puts its bundled Python (with older Cython) on PATH.
+INTEL_PY_DIR="/scratch/projects/compilers/intel24.0/oneapi/intelpython/python3.9/bin"
+if [[ ":$PATH:" == *":${INTEL_PY_DIR}:"* ]]; then
+    echo "[visit.bld] Removing Intel bundled Python from PATH: $INTEL_PY_DIR"
+    PATH="$(echo "$PATH" | tr ':' '\n' | grep -v "^${INTEL_PY_DIR}$" | tr '\n' ':')"
+    PATH="${PATH%:}"; export PATH
+fi
+
+# VISITARCH suffix: intel/24.0 exposes gcc 13.2.0
+PYTHON_BIN_ARCH="linux-x86_64_gcc-13.2"
+THIRDPARTY_PYTHON_BIN="$BUILD/third_party/python/3.13.9/${PYTHON_BIN_ARCH}/bin"
+THIRDPARTY_NINJA_BIN="$BUILD/third_party/ninja/1.12.1/${PYTHON_BIN_ARCH}/bin"
+export PATH="${THIRDPARTY_NINJA_BIN}:${THIRDPARTY_PYTHON_BIN}:${PATH}"
+
+# ── Deps tree ─────────────────────────────────────────────────────────────────
+DEPS_LIB="$DEPS_USR/lib64"
+DEPS_LIB32="$DEPS_USR/lib"
+DEPS_PC="$DEPS_LIB/pkgconfig:$DEPS_LIB32/pkgconfig"
+
+export C_INCLUDE_PATH="${DEPS_USR}/include${C_INCLUDE_PATH:+:${C_INCLUDE_PATH}}"
+export CPLUS_INCLUDE_PATH="${DEPS_USR}/include${CPLUS_INCLUDE_PATH:+:${CPLUS_INCLUDE_PATH}}"
+export LIBRARY_PATH="${DEPS_LIB}:${DEPS_LIB32}${LIBRARY_PATH:+:${LIBRARY_PATH}}"
+export PKG_CONFIG_PATH="${DEPS_PC}${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
+export LD_LIBRARY_PATH="${DEPS_LIB}:${DEPS_LIB32}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+export CMAKE_LIBRARY_PATH="${DEPS_LIB};${DEPS_LIB32}${CMAKE_LIBRARY_PATH:+;${CMAKE_LIBRARY_PATH}}"
+export CMAKE_INCLUDE_PATH="${DEPS_USR}/include${CMAKE_INCLUDE_PATH:+;${CMAKE_INCLUDE_PATH}}"
+export CMAKE_PREFIX_PATH="${DEPS_USR}${CMAKE_PREFIX_PATH:+;${CMAKE_PREFIX_PATH}}"
+
+echo "[visit.bld] deps tree: $DEPS_USR"
+
+# ── Patches ───────────────────────────────────────────────────────────────────
+BV_CMAKE_SH="$BUILD/src/src/tools/dev/scripts/bv_support/bv_cmake.sh"
+if [[ -f "$BV_CMAKE_SH" ]]; then
+    if grep -q 'DCMake_HAVE_CXX_UNIQUE_PTR=1 CMake_HAVE_CXX_UNIQUE_PTR=1"' "$BV_CMAKE_SH"; then
+        echo "[visit.bld] Patching bv_cmake.sh bootstrap-flags typo..."
+        sed -i 's/-DCMake_HAVE_CXX_UNIQUE_PTR=1 CMake_HAVE_CXX_UNIQUE_PTR=1"/-DCMake_HAVE_CXX_UNIQUE_PTR=1"/' "$BV_CMAKE_SH"
+    else
+        echo "[visit.bld] bv_cmake.sh already patched."
+    fi
+fi
+
+patch_window_metrics() {
+    local f="$1"
+    [[ -f "$f" ]] || return 0
+    if grep -q "qguiapplication_platform" "$f"; then
+        echo "[visit.bld] $f: platform header already present."
+    else
+        sed -i '/#include <QApplication>/a #include <QtGui/qguiapplication_platform.h>' "$f"
+    fi
+    if grep -q "QT_CONFIG(xcb)" "$f"; then
+        echo "[visit.bld] $f: QT_CONFIG(xcb) guards already present."; return 0
+    fi
+    python3 - "$f" <<'PYEOF'
+import sys
+path = sys.argv[1]
+with open(path) as fh:
+    src = fh.read()
+old1 = (
+    "    int nExt = 0, appleDisplay = 0;\n"
+    "    auto x11NativeInterface = qApp->nativeInterface<QNativeInterface::QX11Application>();\n"
+    "    if(x11NativeInterface == NULL)\n"
+    "        return;\n"
+    "  \n"
+    "    char **ext = XListExtensions(x11NativeInterface->display() , &nExt);\n"
+)
+new1 = (
+    "    int nExt = 0, appleDisplay = 0;\n"
+    "#if QT_CONFIG(xcb)\n"
+    "    auto x11NativeInterface = qApp->nativeInterface<QNativeInterface::QX11Application>();\n"
+    "    if(x11NativeInterface == NULL)\n"
+    "        return;\n"
+    "\n"
+    "    char **ext = XListExtensions(x11NativeInterface->display() , &nExt);\n"
+)
+old1b = "    XFreeExtensionList(ext);\n\n    //\n    // Calculate the metrics\n    //"
+new1b = "    XFreeExtensionList(ext);\n#else\n    return; // No xcb in Qt build\n#endif\n\n    //\n    // Calculate the metrics\n    //"
+old2 = (
+    "{\n"
+    "    unsigned int nchildren;\n"
+    "    Window root, parent_window, *children=NULL;\n"
+    "    XWindowAttributes leaf_attributes;\n"
+    "    XWindowAttributes parent_attributes;\n"
+    "\n"
+    "    // Get the display pointer and window Id from the main window.\n"
+    "    auto x11NativeInterface = qApp->nativeInterface<QNativeInterface::QX11Application>();\n"
+)
+new2 = (
+    "{\n"
+    "#if QT_CONFIG(xcb)\n"
+    "    unsigned int nchildren;\n"
+    "    Window root, parent_window, *children=NULL;\n"
+    "    XWindowAttributes leaf_attributes;\n"
+    "    XWindowAttributes parent_attributes;\n"
+    "\n"
+    "    // Get the display pointer and window Id from the main window.\n"
+    "    auto x11NativeInterface = qApp->nativeInterface<QNativeInterface::QX11Application>();\n"
+)
+old2b = "        if (borderR < 0) borderR = 0;\n    }\n}\n\n// ****************************************************************************\n//  Method:  WaitForWindowManagerToGrabWindow"
+new2b = "        if (borderR < 0) borderR = 0;\n    }\n#endif // QT_CONFIG(xcb)\n}\n\n// ****************************************************************************\n//  Method:  WaitForWindowManagerToGrabWindow"
+old3 = (
+    "{\n"
+    "    Window root, parent;\n"
+    "    XWindowAttributes atts;\n"
+    "\n"
+    "    // Get the display pointer and window Id from the widget.\n"
+    "    auto x11NativeInterface = qApp->nativeInterface<QNativeInterface::QX11Application>();\n"
+)
+new3 = (
+    "{\n"
+    "#if QT_CONFIG(xcb)\n"
+    "    Window root, parent;\n"
+    "    XWindowAttributes atts;\n"
+    "\n"
+    "    // Get the display pointer and window Id from the widget.\n"
+    "    auto x11NativeInterface = qApp->nativeInterface<QNativeInterface::QX11Application>();\n"
+)
+old3b = "    X = atts.x;\n    Y = atts.y;\n}\n\n// ****************************************************************************\n//  Method:  GetParent"
+new3b = "    X = atts.x;\n    Y = atts.y;\n#endif // QT_CONFIG(xcb)\n}\n\n// ****************************************************************************\n//  Method:  GetParent"
+for old, new in [(old1,new1),(old1b,new1b),(old2,new2),(old2b,new2b),(old3,new3),(old3b,new3b)]:
+    if old in src:
+        src = src.replace(old, new, 1)
+    else:
+        print(f"[WARN] Patch text not found: {old[:60]!r}")
+with open(path, "w") as fh:
+    fh.write(src)
+print("[visit.bld] WindowMetrics.C xcb guards applied.")
+PYEOF
+}
+
+WM_SRC="$BUILD/src/src/winutil/WindowMetrics.C"
+WM_BLD="$BUILD/visit/src/winutil/WindowMetrics.C"
+patch_window_metrics "$WM_SRC"
+patch_window_metrics "$WM_BLD"
+if [[ -f "$WM_SRC" && -f "$WM_BLD" ]]; then
+    if grep -q "QT_CONFIG(xcb)" "$WM_SRC" && ! grep -q "QT_CONFIG(xcb)" "$WM_BLD"; then
+        echo "[visit.bld] Fallback: copying patched WindowMetrics.C to visit/ tree"
+        cp "$WM_SRC" "$WM_BLD"
+    fi
+fi
+
+# ── Build ──────────────────────────────────────────────────────────────────────
+mkdir -p "$INSTALL" "$LOGDIR"
+
+BUILD_VISIT="$BUILD/src/src/tools/dev/scripts/build_visit"
+[[ -f "$BUILD_VISIT" ]] || { echo "[visit.bld] ERROR: build_visit not found at $BUILD_VISIT"; exit 1; }
+
+cd "$BUILD"
+
+echo "[visit.bld] PKG_CONFIG_PATH: ${PKG_CONFIG_PATH:-<unset>}"
+command -v pkg-config >/dev/null 2>&1 && \
+    pkg-config --exists xkbcommon-x11 2>/dev/null && \
+    echo "[visit.bld] pkg-config xkbcommon-x11: FOUND" || \
+    echo "[visit.bld] pkg-config xkbcommon-x11: NOT FOUND"
+
+echo "[visit.bld] Starting build_visit..."
+
+"$BUILD_VISIT" \
+    --prefix "$INSTALL" \
+    --parallel \
+    --cmake \
+    --mesagl \
+    --makeflags "-j $JOBS" \
+    --git \
+    |& tee "$LOGDIR/build_visit.log"
+
+echo "[visit.bld] Done."
