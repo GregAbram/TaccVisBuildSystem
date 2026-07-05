@@ -1,0 +1,43 @@
+#!/bin/bash
+# qt6.bld — Qt 6.8.3 build for Stampede3
+# Usage: bash qt6.bld 2>&1 | tee qt6.out
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SYSTEM=stampede3
+TREE="$(realpath "$(cd "$HERE/.." && pwd)")"  # TaccParaviewBuildSystem/ (symlinks resolved)
+SOURCES="$TREE/sources"
+BUILD="$TREE/build/$SYSTEM"               # TaccParaviewBuildSystem/build/stampede3/
+
+source "$HERE/${SYSTEM}.env"
+
+QT_SRC="$SOURCES/qt-everywhere-src-6.8.3"
+QT6DIR="$BUILD/qt6"
+DEPSDIR="$SOURCES/$SYSTEM/deps/usr"
+BUILD_DIR="$BUILD/qt-build"
+
+if [[ -d "$BUILD_DIR" ]]; then mv "$BUILD_DIR" "${BUILD_DIR}.old"; fi
+mkdir -p "$BUILD_DIR"
+cd "$BUILD_DIR"
+
+cmake "$QT_SRC" \
+  -G"Unix Makefiles" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX="$QT6DIR" \
+  -DCMAKE_PREFIX_PATH="$DEPSDIR" \
+  -DCMAKE_EXE_LINKER_FLAGS="-lssp -no-pie" \
+  -DCMAKE_SHARED_LINKER_FLAGS="-lssp" \
+  -DCMAKE_MODULE_LINKER_FLAGS="-lssp" \
+  -DCMAKE_C_FLAGS="-fno-stack-protector" \
+  -DCMAKE_CXX_FLAGS="-fno-stack-protector" \
+  -DQT_BUILD_EXAMPLES=OFF \
+  -DQT_BUILD_TESTS=OFF \
+  -DBUILD_qtwebengine=OFF \
+  -DBUILD_qtwebchannel=OFF \
+  -DBUILD_qtwebsockets=OFF \
+  -DBUILD_qtsvg=ON \
+  -DBUILD_qttools=ON \
+  -DBUILD_qtmultimedia=ON \
+  -DQT_FEATURE_sql_psql=OFF \
+  -DQT_FEATURE_system_freetype=OFF
+
+make -j10 install
