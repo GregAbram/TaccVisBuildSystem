@@ -50,12 +50,37 @@ THIRDPARTY_PYTHON_BIN="$BUILD/third_party/python/3.13.9/${PYTHON_BIN_ARCH}/bin"
 THIRDPARTY_NINJA_BIN="$BUILD/third_party/ninja/1.12.1/${PYTHON_BIN_ARCH}/bin"
 export PATH="${THIRDPARTY_NINJA_BIN}:${THIRDPARTY_PYTHON_BIN}:${PATH}"
 
-# Frontera: all required -devel packages are installed on the base image.
-# DO NOT set C_INCLUDE_PATH or CPLUS_INCLUDE_PATH — those break GCC 13.2's
-# #include_next chain in stdlib.h.  System headers at /usr/include are found
-# automatically.  DO NOT set LD_LIBRARY_PATH to any local deps tree — that
-# causes GCC 13.2's libstdc++.so.6 to be shadowed by the older CentOS 7 copy.
-echo "[visit.bld] Using system-installed headers/libs (no deps tree on Frontera)"
+# Frontera: most required -devel packages are installed on the base image;
+# the xcb-util family and libxkbcommon-x11-devel are not (see setup_deps.sh)
+# and get extracted to sources/frontera/deps/usr/. DO NOT set C_INCLUDE_PATH
+# or CPLUS_INCLUDE_PATH — those break GCC 13.2's #include_next chain in
+# stdlib.h (pkg-config's Cflags get embedded per-compile-unit by Qt's own
+# configure, so PKG_CONFIG_PATH alone is enough for that).
+#
+# LD_LIBRARY_PATH IS set, narrowly, to this same deps/usr/lib64 dir: Qt's
+# link of libQt6XcbQpa.so fails with "cannot find -lxkbcommon-x11" without
+# it — CMAKE_PREFIX_PATH/PKG_CONFIG_PATH is enough for pkg-config feature
+# *detection* but GNU ld needs LD_LIBRARY_PATH as a link-time fallback
+# search path too (same fix applied to TPBS/frontera/qt6.bld). This is safe
+# here specifically because deps/usr/lib64 only holds the narrow xcb-util/
+# xkbcommon-x11 extraction (no libstdc++ or other toolchain runtime libs) —
+# a broader deps tree is what the old warning about shadowing GCC 13.2's
+# libstdc++.so.6 was guarding against.
+DEPS_LIB="$SOURCES/frontera/deps/usr/lib64"
+export PKG_CONFIG_PATH="${DEPS_LIB}/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
+export LD_LIBRARY_PATH="${DEPS_LIB}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+echo "[visit.bld] PKG_CONFIG_PATH set to: $PKG_CONFIG_PATH"
+echo "[visit.bld] LD_LIBRARY_PATH set to: $LD_LIBRARY_PATH"
+
+# Use ParaView's already-built Qt6 (TaccParaviewBuildSystem) instead of
+# building a second copy here. bv_qt.sh (bv_qt_initialize/_vars/host_profile)
+# is patched to read this and skip its own Qt build entirely.
+export EXTERNAL_QT_DIR="/work2/01249/gda/PV-superbuild/TaccParaviewBuildSystem/build/frontera/qt6"
+[[ -f "$EXTERNAL_QT_DIR/lib/cmake/Qt6/Qt6Config.cmake" ]] || {
+    echo "[visit.bld] ERROR: EXTERNAL_QT_DIR has no Qt6Config.cmake: $EXTERNAL_QT_DIR"
+    exit 1
+}
+echo "[visit.bld] EXTERNAL_QT_DIR set to: $EXTERNAL_QT_DIR"
 
 # ── Patches ───────────────────────────────────────────────────────────────────
 
@@ -187,8 +212,163 @@ if [[ -f "$WM_SRC" && -f "$WM_BLD" ]]; then
     fi
 fi
 
+# 3. bv_qt.sh — use ParaView's already-built Qt6 (EXTERNAL_QT_DIR) instead of
+# building a second copy of Qt in-tree. Idempotent: skips if already patched,
+# so this survives repeat runs and (if build/frontera/src is ever wiped and
+# re-fetched by setup_deps.sh) re-applies itself on a fresh checkout too.
+BV_QT_SH="$BUILD/src/src/tools/dev/scripts/bv_support/bv_qt.sh"
+if [[ -f "$BV_QT_SH" ]]; then
+    if grep -q "EXTERNAL_QT_DIR" "$BV_QT_SH"; then
+        echo "[visit.bld] bv_qt.sh already patched for external Qt."
+    else
+        echo "[visit.bld] Patching bv_qt.sh to use external Qt6 (EXTERNAL_QT_DIR)..."
+        python3 - "$BV_QT_SH" <<'PYEOF'
+import sys
+path = sys.argv[1]
+with open(path) as fh:
+    src = fh.read()
+
+replacements = [
+    (
+        'function bv_qt_is_installed\n'
+        '{\n'
+        '    check_if_installed "qt" $QT_VERSION\n'
+        '    if [[ $? != 0 ]] ; then\n'
+        '        return 0\n'
+        '    fi\n'
+        '\n'
+        '    # check submodules\n'
+        '\n'
+        '    if ! test -f ${QT_INSTALL_DIR}/modules/Tools.json ; then\n'
+        '        return 0\n'
+        '    fi\n'
+        '\n'
+        '    if ! test -f ${QT_INSTALL_DIR}/modules/Svg.json ; then\n'
+        '        return 0\n'
+        '    fi\n'
+        '    return 1\n',
+        'function bv_qt_is_installed\n'
+        '{\n'
+        '    # External Qt (EXTERNAL_QT_DIR, see bv_qt_initialize_vars) is considered\n'
+        '    # installed once its real markers are present — bypasses the internal\n'
+        '    # $VISITDIR/qt/$QT_VERSION/$VISITARCH check, which never matches an\n'
+        '    # externally-provided Qt (ParaView\'s build, not built by this script).\n'
+        '    if [[ -f "${EXTERNAL_QT_DIR}/lib/cmake/Qt6/Qt6Config.cmake" && \\\n'
+        '          -f "${EXTERNAL_QT_DIR}/modules/Tools.json" && \\\n'
+        '          -f "${EXTERNAL_QT_DIR}/modules/Svg.json" ]] ; then\n'
+        '        return 1\n'
+        '    fi\n'
+        '    return 0\n'
+    ),
+    (
+        '#prepare the module and check whether it is built or is ready to be built.\n'
+        'function bv_qt_ensure\n'
+        '{\n'
+        '    if [[ "$DO_QT" == "yes" ]]; then\n'
+        '        if [[ "$DOWNLOAD_ONLY" == "yes" ]] ; then\n'
+        '            download_file ${QT_TOOLS_FILE} ${QT_URL}\n'
+        '            download_file ${QT_SVG_FILE} ${QT_URL}\n'
+        '        fi\n'
+        '        ensure_built_or_ready "qt"     $QT_VERSION    $QT_BASE_SOURCE_DIR    $QT_BASE_FILE    $QT_URL\n'
+        '        if [[ $? != 0 ]] ; then\n'
+        '            return 1\n'
+        '        fi\n'
+        '    fi\n'
+        '    return 0\n'
+        '}\n',
+        '#prepare the module and check whether it is built or is ready to be built.\n'
+        'function bv_qt_ensure\n'
+        '{\n'
+        '    # External Qt (EXTERNAL_QT_DIR) is already built by ParaView\'s build\n'
+        '    # system — never try to download/prepare qt\'s own sources here (they\n'
+        '    # don\'t exist at QT_URL for this version anyway).\n'
+        '    return 0\n'
+        '}\n'
+    ),
+    (
+        '    export QT_VERSION=${QT_VERSION:-"6.4.2"}\n'
+        '    export QT_SHORT_VERSION=${QT_SHORT_VERSION:-"6.4"}\n',
+        '    # Version reflects the external ParaView-built Qt6 we point at (see\n'
+        '    # bv_qt_initialize) rather than the version build_visit would build.\n'
+        '    export QT_VERSION=${QT_VERSION:-"6.8.3"}\n'
+        '    export QT_SHORT_VERSION=${QT_SHORT_VERSION:-"6.8"}\n'
+    ),
+    (
+        'function bv_qt_host_profile\n'
+        '{\n'
+        '    # bv_qt_host_profile has tests for ENGINE_ONLY etc, but if any of those conditions\n'
+        '    # are set, then DO_QT is "no", so no need to test for them here.\n'
+        '    if [[ "$DO_QT" == "yes" ]] ; then\n'
+        '        echo >> $HOSTCONF\n'
+        '        echo "##" >> $HOSTCONF\n'
+        '        echo "## QT" >> $HOSTCONF\n'
+        '        echo "##" >> $HOSTCONF\n'
+        '        echo "SETUP_APP_VERSION(QT $QT_VERSION)" >> $HOSTCONF\n'
+        '        echo "VISIT_OPTION_DEFAULT(VISIT_QT_DIR \\${VISITHOME}/qt/$QT_VERSION/\\${VISITARCH})" >> $HOSTCONF\n'
+        '     fi\n'
+        '}\n',
+        'function bv_qt_host_profile\n'
+        '{\n'
+        '    # DO_QT is "no" here (external Qt — see bv_qt_initialize), so the usual\n'
+        '    # "only write VISIT_QT_DIR if we built it" guard doesn\'t apply: we always\n'
+        '    # want VISIT_QT_DIR to point at EXTERNAL_QT_DIR.\n'
+        '    echo >> $HOSTCONF\n'
+        '    echo "##" >> $HOSTCONF\n'
+        '    echo "## QT (external — ParaView-built, see EXTERNAL_QT_DIR)" >> $HOSTCONF\n'
+        '    echo "##" >> $HOSTCONF\n'
+        '    echo "SETUP_APP_VERSION(QT $QT_VERSION)" >> $HOSTCONF\n'
+        '    echo "VISIT_OPTION_DEFAULT(VISIT_QT_DIR ${EXTERNAL_QT_DIR})" >> $HOSTCONF\n'
+        '}\n'
+    ),
+    (
+        'function bv_qt_initialize_vars\n'
+        '{\n'
+        '    info "initializing qt vars"\n'
+        '    QT_INSTALL_DIR="${VISITDIR}/qt/${QT_VERSION}/${VISITARCH}"\n'
+        '    QT_BIN_DIR="$QT_INSTALL_DIR/bin"\n'
+        '    QT_INCLUDE_DIR="$QT_INSTALL_DIR/include"\n'
+        '    info "qt_BIN dir ${QT_BIN_DIR}"\n'
+        '}\n',
+        'function bv_qt_initialize_vars\n'
+        '{\n'
+        '    info "initializing qt vars"\n'
+        '    # External, ParaView-built Qt6 (see bv_qt_initialize) — not the in-tree\n'
+        '    # ${VISITDIR}/qt/${QT_VERSION}/${VISITARCH} path build_visit would use.\n'
+        '    # bv_vtk.sh references $QT_INSTALL_DIR directly for -DQt6*_DIR, so this\n'
+        '    # one override is sufficient to redirect the whole build.\n'
+        '    QT_INSTALL_DIR="${EXTERNAL_QT_DIR}"\n'
+        '    QT_BIN_DIR="$QT_INSTALL_DIR/bin"\n'
+        '    QT_INCLUDE_DIR="$QT_INSTALL_DIR/include"\n'
+        '    info "qt_BIN dir ${QT_BIN_DIR}"\n'
+        '}\n'
+    ),
+]
+
+missing = 0
+for old, new in replacements:
+    if old in src:
+        src = src.replace(old, new, 1)
+    else:
+        print(f"[WARN] bv_qt.sh patch text not found: {old[:50]!r}")
+        missing += 1
+
+with open(path, "w") as fh:
+    fh.write(src)
+
+if missing:
+    print(f"[visit.bld] WARNING: {missing} bv_qt.sh patch(es) not applied — check upstream diff")
+else:
+    print("[visit.bld] bv_qt.sh patched for external Qt6.")
+PYEOF
+    fi
+fi
+
 # ── Build ──────────────────────────────────────────────────────────────────────
 mkdir -p "$INSTALL" "$LOGDIR"
+
+# (No xcbglintegrations stub needed here: EXTERNAL_QT_DIR is ParaView's real,
+# already-built Qt6, which has genuine plugins/xcbglintegrations/*.so — see
+# EXTERNAL_QT_DIR check above.)
 
 BUILD_VISIT="$BUILD/src/src/tools/dev/scripts/build_visit"
 [[ -f "$BUILD_VISIT" ]] || { echo "[visit.bld] ERROR: build_visit not found at $BUILD_VISIT"; exit 1; }

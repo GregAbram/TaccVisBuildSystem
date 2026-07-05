@@ -51,6 +51,8 @@ fetch_pkg() {
 if [[ ! -f usr/lib64/libxcb.so ]]; then
     fetch_pkg "$BASEOS"    l libxcb
     fetch_pkg "$APPSTREAM" l libxcb-devel
+    fetch_pkg "$BASEOS"    l libxcb-glx
+    fetch_pkg "$APPSTREAM" l libxcb-glx-devel
     fetch_pkg "$BASEOS"    l libX11-xcb
     fetch_pkg "$APPSTREAM" l libxkbcommon
     fetch_pkg "$APPSTREAM" l libxkbcommon-devel

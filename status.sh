@@ -119,7 +119,7 @@ for SYSTEM in frontera ls6 stampede3 vista; do
     check_build "visit" \
         "${B}/install/bin/visit" \
         "${B}/visit/build" \
-        "${B}/build_visit.log"
+        "${B}/build_visit_log"
 
     (( total += 1 ))
     [[ -f "$B/install/bin/visit" ]] && (( done_++ ))

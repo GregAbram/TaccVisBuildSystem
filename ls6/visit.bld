@@ -178,6 +178,11 @@ fi
 # ── Build ──────────────────────────────────────────────────────────────────────
 mkdir -p "$INSTALL" "$LOGDIR"
 
+# CPack unconditionally installs xcbglintegrations/ even when Qt didn't build it.
+# Pre-creating an empty dir prevents packaging failure.
+QT_PLUGINS="$BUILD/visit/third_party/qt/6.4.2/${PYTHON_BIN_ARCH}/plugins"
+mkdir -p "${QT_PLUGINS}/xcbglintegrations"
+
 BUILD_VISIT="$BUILD/src/src/tools/dev/scripts/build_visit"
 [[ -f "$BUILD_VISIT" ]] || { echo "[visit.bld] ERROR: build_visit not found at $BUILD_VISIT"; exit 1; }
 
