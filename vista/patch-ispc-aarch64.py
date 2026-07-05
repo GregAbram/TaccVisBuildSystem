@@ -136,14 +136,17 @@ else:
     sys.exit(1)
 
 # ---- 3b. Disable OSPRAY_MODULE_DENOISER ----
+# The denoiser patch may have already set this to ${openimagedenoise_enabled};
+# on aarch64 OIDN is disabled so that evaluates to OFF — either form is fine.
 OLD_DENOISER = '    -DOSPRAY_MODULE_DENOISER:BOOL=ON'
+ALT_DENOISER = '    -DOSPRAY_MODULE_DENOISER:BOOL=${openimagedenoise_enabled}'
 NEW_DENOISER = '    -DOSPRAY_MODULE_DENOISER:BOOL=OFF'
 
 if OLD_DENOISER in content3:
     content3 = content3.replace(OLD_DENOISER, NEW_DENOISER)
     print("ospray.cmake: disabled OSPRAY_MODULE_DENOISER  [OK]")
-elif NEW_DENOISER in content3:
-    print("ospray.cmake: OSPRAY_MODULE_DENOISER already disabled  [skip]")
+elif NEW_DENOISER in content3 or ALT_DENOISER in content3:
+    print("ospray.cmake: OSPRAY_MODULE_DENOISER already disabled or conditional  [skip]")
 else:
     print("ospray.cmake: ERROR – could not find OSPRAY_MODULE_DENOISER line")
     sys.exit(1)

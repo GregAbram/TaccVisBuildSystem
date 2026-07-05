@@ -53,6 +53,7 @@ source "$HERE/../${SYSTEM}.env"
 
 # ── Sources ────────────────────────────────────────────────────────────────
 SRC="$SOURCES/paraview-superbuild"
+bash "$TREE/patch-ospray-denoiser.sh" "$SRC"
 DEPSDIR="$SOURCES/$SYSTEM/deps/usr"
 
 # ── Artifacts ─────────────────────────────────────────────────────────────

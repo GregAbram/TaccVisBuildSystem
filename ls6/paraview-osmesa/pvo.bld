@@ -35,7 +35,21 @@ EOF
 chmod +x /tmp/fixup-wrapper/ldconfig
 cat > /tmp/fixup-wrapper/find <<'EOF'
 #!/bin/bash
-exec /usr/bin/find "$@" 2> >(grep -v "File system loop detected" >&2)
+# Intel oneAPI's MPI lib/ dir has benign circular release/release_mt
+# compat symlinks. -L find hits "File system loop detected" on them but
+# still finds the correct -samefile matches — GNU find still exits
+# non-zero on any error though, which fixup_bundle.unix.py treats as a
+# hard failure. Swallow the exit code only when every stderr line is
+# that specific benign warning; otherwise preserve the real failure.
+err="$(mktemp)"
+/usr/bin/find "$@" 2>"$err"
+rc=$?
+if [[ $rc -ne 0 ]] && ! grep -qv "File system loop detected" "$err"; then
+    rc=0
+fi
+grep -v "File system loop detected" "$err" >&2
+rm -f "$err"
+exit $rc
 EOF
 chmod +x /tmp/fixup-wrapper/find
 export PATH=/tmp/fixup-wrapper:$PATH
@@ -45,6 +59,7 @@ source "$HERE/../${SYSTEM}.env"
 
 # ── Sources ────────────────────────────────────────────────────────────────
 SRC="$SOURCES/paraview-superbuild"
+bash "$TREE/patch-ospray-denoiser.sh" "$SRC"
 DEPSDIR="$SOURCES/$SYSTEM/deps/usr"
 
 # ── Artifacts ─────────────────────────────────────────────────────────────
@@ -81,6 +96,6 @@ cmake "$SRC" \
   -DENABLE_catalyst=ON \
   -DENABLE_adios2=ON \
   -DENABLE_netcdf=ON \
-  -DPARAVIEW_EXTRA_CMAKE_ARGUMENTS="-DPARAVIEW_USE_QT=OFF;-DPARAVIEW_USE_MPI=ON;-DVTK_USE_X=OFF;-DVTK_USE_WAYLAND=OFF;-DVTK_OPENGL_HAS_OSMESA=ON"
+  -DPARAVIEW_EXTRA_CMAKE_ARGUMENTS="-DPARAVIEW_USE_QT=OFF;-DPARAVIEW_USE_MPI=ON;-DVTK_USE_X=OFF;-DVTK_USE_WAYLAND=OFF;-DVTK_USE_Wayland=OFF;-DVTK_OPENGL_HAS_OSMESA=ON;-DVTK_DEFAULT_RENDER_WINDOW_HEADLESS=ON"
 
 make -j10 install 2>&1 | tee mk.out

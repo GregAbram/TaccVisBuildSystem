@@ -71,6 +71,8 @@ BUILD="$TREE/build/$SYSTEM"
 
 **All systems — nproc:** superbuild uses `nproc` to size parallel jobs; uncapped it OOMs compute nodes. All systems except Frontera install a `/tmp/nproc-wrapper/nproc` shim capping at 32.
 
+**All systems — stack-protector/PIE flags:** every `qt6.bld`/`pv.bld`/`pvo.bld` passes `-fno-stack-protector` (C/CXX) plus `-lssp -no-pie` (exe/shared/module linker flags), forwarded into every superbuild sub-project. Root error not preserved in logs; shape of the fix matches the standard workaround for PIE/`__stack_chk_fail` relocation errors from mismatched toolchain hardening defaults. `vista/qt6.bld` is the one file that omits `-lssp -no-pie`, keeping only `-fno-stack-protector` — unconfirmed whether intentional.
+
 **ls6 — patchelf segfault:** patchelf (any version including 0.18) exits 139 (SIGSEGV) on large ELFs (`pvserver`, `pvdataserver`, `pvpython`) on ls6 compute nodes. Fix: `pv.bld` installs a wrapper at `sources/ls6/tools/bin/patchelf` that catches exit 139 and falls back to `chrpath -r`.
 
 **ls6 OSMesa — ldconfig/find stderr:** `fixup_bundle.unix.py` aborts on any stderr from `ldconfig` or `find`. On ls6 these always emit Dell srvadmin warnings / MPI symlink loop messages. Fix: `pvo.bld` installs `/tmp/fixup-wrapper/` shims for both that filter those specific lines.

@@ -25,6 +25,7 @@ source "$HERE/../${SYSTEM}.env"
 
 # ── Sources ────────────────────────────────────────────────────────────────
 SRC="$SOURCES/paraview-superbuild"
+bash "$TREE/patch-ospray-denoiser.sh" "$SRC"
 DEPSDIR="$SOURCES/$SYSTEM/deps/usr"
 
 # ── Artifacts ─────────────────────────────────────────────────────────────
@@ -60,7 +61,7 @@ cmake "$SRC" \
   -DENABLE_openimagedenoise=ON \
   -DENABLE_catalyst=ON \
   -DENABLE_netcdf=ON \
-  -DPARAVIEW_EXTRA_CMAKE_ARGUMENTS="-DPARAVIEW_USE_QT=OFF;-DPARAVIEW_USE_MPI=ON;-DVTK_USE_X=OFF;-DVTK_USE_WAYLAND=OFF;-DVTK_OPENGL_HAS_OSMESA=ON"
+  -DPARAVIEW_EXTRA_CMAKE_ARGUMENTS="-DPARAVIEW_USE_QT=OFF;-DPARAVIEW_USE_MPI=ON;-DVTK_USE_X=OFF;-DVTK_USE_WAYLAND=OFF;-DVTK_USE_Wayland=OFF;-DVTK_OPENGL_HAS_OSMESA=ON;-DVTK_DEFAULT_RENDER_WINDOW_HEADLESS=ON"
 
 # adios2 disabled — SSL on Frontera is too old.
 make -j10 install 2>&1 | tee mk.out

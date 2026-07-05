@@ -19,7 +19,7 @@ export PKG_CONFIG_PATH="$DEPSDIR/lib64/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_
 export LD_LIBRARY_PATH="$DEPSDIR/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 if [[ -d "$BUILD_DIR" ]]; then
-    mv "$BUILD_DIR" "${BUILD_DIR}.old"; rm -rf "${BUILD_DIR}.old" &
+    rm -rf "$BUILD_DIR"
 fi
 mkdir -p "$BUILD_DIR"
 cd "$BUILD_DIR"
@@ -52,4 +52,4 @@ cmake "$QT_SRC" \
   -DFEATURE_fontconfig=ON \
   -DQT_FEATURE_fontconfig=ON
 
-make -j6 install
+make -j3 install
