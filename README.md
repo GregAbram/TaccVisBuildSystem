@@ -86,6 +86,15 @@ Loads the system module environment, sets up compiler/pkg-config search paths,
 applies patches (bv_cmake.sh bootstrap-flags typo, WindowMetrics.C xcb guards),
 then invokes `build_visit --parallel --cmake --mesagl`.
 
+**Frontera only:** `visit.bld` does not build its own Qt. It points `EXTERNAL_QT_DIR`
+at `TaccParaviewBuildSystem/build/frontera/qt6` (Qt 6.8.3, built by the *other* repo,
+[TaccParaviewBuildSystem](../PV-superbuild/TaccParaviewBuildSystem)) and patches
+`bv_qt.sh` to treat that as already installed. This means **Frontera's VisIt build
+has a hard, cross-repo dependency**: TPBS must have already built qt6 for frontera
+before `visit.bld` can succeed there, and if that qt6 install is ever moved, rebuilt,
+or wiped, VisIt's frontera build breaks with it. ls6/stampede3/vista have no such
+dependency — they let `build_visit` build its own bundled Qt (6.4.2) in-tree as usual.
+
 ### Both steps via `build.sh`
 
 ```bash
@@ -116,11 +125,40 @@ in three places without `#if QT_CONFIG(xcb)` guards and without including
 and `build/{system}/visit/src/`.  A fallback copies the patched src/ version to visit/
 if exact text-matching fails (whitespace differences from rsync can break the Python patch).
 
-**Frontera — no deps tree.**  All required -devel headers are installed on the base
-Frontera image.  Setting `C_INCLUDE_PATH`/`CPLUS_INCLUDE_PATH` to any local tree
-breaks GCC 13.2's `#include_next <stdlib.h>` chain.  Setting `LD_LIBRARY_PATH` to a
-local deps tree shadows GCC 13.2's `libstdc++.so.6` with the old CentOS 7 copy.
-Neither env var is set on Frontera.
+**Frontera — no deps tree, except a narrow `LD_LIBRARY_PATH`.**  All required
+-devel headers are installed on the base Frontera image except the xcb-util family
+and `libxkbcommon-x11-devel` (see `setup_deps.sh`).  `C_INCLUDE_PATH`/`CPLUS_INCLUDE_PATH`
+are never set — pointing either at a local tree breaks GCC 13.2's `#include_next
+<stdlib.h>` chain.  `LD_LIBRARY_PATH` *is* set, but narrowly, to just
+`sources/frontera/deps/usr/lib64`: without it, linking `libQt6XcbQpa.so` fails with
+"cannot find -lxkbcommon-x11" (`PKG_CONFIG_PATH`/`CMAKE_PREFIX_PATH` are enough for
+pkg-config feature *detection* but not for ld's link-time search path). This is safe
+specifically because that directory holds only the xcb-util/xkbcommon-x11 extraction —
+no compiler runtime libs — so it can't shadow GCC 13.2's `libstdc++.so.6` the way a
+broader deps tree would.
+
+**Frontera — reuses ParaView's Qt6 instead of building its own.**  `visit.bld` sets
+`EXTERNAL_QT_DIR=TaccParaviewBuildSystem/build/frontera/qt6` (an absolute path into
+the *separate* [TaccParaviewBuildSystem](../PV-superbuild/TaccParaviewBuildSystem)
+repo/build) and patches `bv_qt.sh` (five function bodies: `bv_qt_is_installed`,
+`bv_qt_ensure`, the `QT_VERSION` default, `bv_qt_host_profile`, `bv_qt_initialize_vars`)
+so build_visit treats that external Qt 6.8.3 as already built rather than trying to
+build its own (VisIt 3.5.0 defaults to Qt 6.4.2). The patch is idempotent — it checks
+for `EXTERNAL_QT_DIR` already present in `bv_qt.sh` and skips if so — so it survives
+repeat runs and re-applies itself if `build/frontera/src/` is ever wiped and
+re-populated by `setup_deps.sh`. **Consequence:** Frontera's VisIt build cannot succeed
+until TPBS has built qt6 for frontera, and stays broken if that qt6 install moves or
+is rebuilt elsewhere. ls6/stampede3/vista are unaffected — they let `build_visit`
+build its own bundled Qt 6.4.2 in-tree, which is also why only those three systems
+need the CPack `xcbglintegrations` workaround below (Frontera's external Qt already
+has real plugins there).
+
+**ls6/stampede3/vista — CPack xcbglintegrations stub.**  `build_visit`'s own Qt 6.4.2
+build doesn't produce a `plugins/xcbglintegrations/` directory, but VisIt's CPack step
+unconditionally tries to install from it and fails if it's missing. `visit.bld`
+pre-creates an empty `.../third_party/qt/6.4.2/{arch}/plugins/xcbglintegrations/`
+before invoking `build_visit` to satisfy the packaging step. Not needed on Frontera
+(see above — its external Qt has genuine plugins there already).
 
 **Lonestar6 — Intel bundled Python.**  `intel/19.1.1` may put an older-Cython intelpython
 directory on PATH, which meson's compiler detection picks up instead of build_visit's own
