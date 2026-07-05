@@ -16,6 +16,18 @@ QT6DIR="$BUILD/qt6"
 DEPSDIR="$SOURCES/$SYSTEM/deps/usr"
 BUILD_DIR="$BUILD/qt6-build"
 
+# CMAKE_PREFIX_PATH (below) lets pkg-config-based feature detection find
+# xkbcommon-x11 at configure time, but Qt's pkg-config lookup emits a bare
+# "-lxkbcommon-x11" (unlike the other xcb-util libs here, which CMake links
+# by full absolute path) with no matching -L flag anywhere in the link line.
+# LD_LIBRARY_PATH does NOT help: it governs runtime dynamic loading (ld.so),
+# not ld's link-time -l search path. The *_LINKER_FLAGS below add the
+# missing -L explicitly. DEPSDIR only holds the narrow xcb-util/xkbcommon-x11
+# extraction (no compiler runtime libs), so this is safe unlike a broader
+# deps tree.
+export PKG_CONFIG_PATH="$DEPSDIR/lib64/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+export LD_LIBRARY_PATH="$DEPSDIR/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
 mkdir -p "$BUILD_DIR"
 cd "$BUILD_DIR"
 
@@ -24,9 +36,9 @@ cmake "$QT_SRC" \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX="$QT6DIR" \
   -DCMAKE_PREFIX_PATH="$DEPSDIR" \
-  -DCMAKE_EXE_LINKER_FLAGS="-lssp -no-pie" \
-  -DCMAKE_SHARED_LINKER_FLAGS="-lssp" \
-  -DCMAKE_MODULE_LINKER_FLAGS="-lssp" \
+  -DCMAKE_EXE_LINKER_FLAGS="-lssp -no-pie -L$DEPSDIR/lib64" \
+  -DCMAKE_SHARED_LINKER_FLAGS="-lssp -L$DEPSDIR/lib64" \
+  -DCMAKE_MODULE_LINKER_FLAGS="-lssp -L$DEPSDIR/lib64" \
   -DCMAKE_C_FLAGS="-fno-stack-protector" \
   -DCMAKE_CXX_FLAGS="-fno-stack-protector" \
   -DQT_BUILD_EXAMPLES=OFF \

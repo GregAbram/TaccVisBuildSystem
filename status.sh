@@ -69,6 +69,21 @@ check_build() {
            "$label" "$status" "$ts_str"
 }
 
+# check_qxcb QT6DIR — once qt6 is installed, verify libqxcb.so got built
+# (the xcb platform plugin; without it Qt has no way to open an X11 window).
+check_qxcb() {
+    local qt6dir="$1"
+    local qxcb="$qt6dir/plugins/platforms/libqxcb.so"
+
+    [[ -f "$qt6dir/lib/cmake/Qt6/Qt6Config.cmake" ]] || return
+
+    if [[ -f "$qxcb" ]]; then
+        printf "      ${GRN}✓${NC} libqxcb.so  %s\n" "$(_mstr "$qxcb")"
+    else
+        printf "      ${RED}✗ libqxcb.so missing${NC} (expected %s)\n" "$qxcb"
+    fi
+}
+
 # ── Sources check ─────────────────────────────────────────────────────────────
 check_sources() {
     local system="$1"
@@ -130,6 +145,7 @@ for SYSTEM in frontera ls6 stampede3 vista; do
     check_build "qt6" \
         "$B/qt6/lib/cmake/Qt6/Qt6Config.cmake" \
         "$QT_BUILD" "$QT_BUILD/config.summary"
+    check_qxcb "$B/qt6"
 
     # ParaView GUI
     case "$SYSTEM" in

@@ -1,0 +1,111 @@
+#!/bin/bash
+# prep_for_rpm.sh — Package completed TPBS install trees as RPM-ready Source tarballs
+#
+# Produces relocatable tarballs of qt6, paraview-install, and paraview-osmesa-install
+# for whichever targets have finished building on this system. See
+# RPM-PACKAGING-NOTES.md for the relocatability findings this relies on.
+#
+# What this does, per target:
+#   1. Copies the completed install tree to a scratch staging dir under this repo
+#      (never mutates the live build/{system}/ tree; avoids /tmp since these installs
+#      can be several GB and /tmp is often small/tmpfs on login nodes).
+#   2. Strips vestigial absolute RUNPATH/RPATH entries pointing at this build tree
+#      (e.g. .../build/{system}/qt6/lib, left over from linking against Qt before it
+#      got bundled) via patchelf. Only strips entries containing "/work", so
+#      legitimate absolute RUNPATH entries — e.g. paraview-osmesa's MPI dependency
+#      under /opt/apps/... — are left alone.
+#   3. Tars the cleaned copy into rpm-tarballs/{name}-{system}.tar.gz
+#
+# Output tarballs are what you'd drop into an RPM build environment's SOURCES/ dir —
+# rename to match whatever a given .spec's Source: tag expects.
+#
+# Usage: bash prep_for_rpm.sh [qt6|paraview|paraview-osmesa|all]
+#        SYSTEM=<name> bash prep_for_rpm.sh ...
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TREE="$HERE"
+BUILD="$TREE/build"
+STAGE_ROOT="$TREE/rpm-stage"
+OUTDIR="$TREE/rpm-tarballs"
+
+# ── Detect system ────────────────────────────────────────────────────────────
+if [[ -z "${SYSTEM:-}" ]]; then
+    HN=$(hostname -f 2>/dev/null || hostname)
+    if   echo "$HN" | grep -qi frontera;  then SYSTEM=frontera
+    elif echo "$HN" | grep -qi ls6;       then SYSTEM=ls6
+    elif echo "$HN" | grep -qi stampede3; then SYSTEM=stampede3
+    elif echo "$HN" | grep -qi vista;     then SYSTEM=vista
+    else echo "ERROR: could not detect TACC system from hostname '$HN'; set SYSTEM=<name>"; exit 1
+    fi
+fi
+B="$BUILD/$SYSTEM"
+echo "[prep_for_rpm] system: $SYSTEM"
+echo "[prep_for_rpm] build dir: $B"
+
+command -v patchelf >/dev/null 2>&1 || {
+    echo "ERROR: patchelf not found in PATH."
+    echo "  ls6 has one built at sources/ls6/tools/bin/patchelf — add it to PATH,"
+    echo "  or use the system patchelf if one is available on $SYSTEM."
+    exit 1
+}
+
+mkdir -p "$OUTDIR" "$STAGE_ROOT"
+
+# clean_rpaths DIR — strip any RUNPATH/RPATH entry containing "/work" from every
+# ELF file under DIR, leaving other absolute entries (e.g. site MPI) untouched.
+clean_rpaths() {
+    local dir="$1" f rp newrp
+    find "$dir" -type f \( -perm -u+x -o -name '*.so*' \) 2>/dev/null | while read -r f; do
+        rp=$(patchelf --print-rpath "$f" 2>/dev/null) || continue
+        [[ "$rp" == *"/work"* ]] || continue
+        newrp=$(echo "$rp" | tr ':' '\n' | grep -v '^/work' | paste -sd: -)
+        echo "    stripped /work entry: ${f#$dir/}"
+        patchelf --set-rpath "$newrp" "$f" 2>/dev/null || \
+            echo "    WARNING: could not set rpath on $f"
+    done
+}
+
+# package NAME SRCDIR SENTINEL — stage, clean, tar
+package() {
+    local name="$1" srcdir="$2" sentinel="$3"
+    if [[ ! -e "$sentinel" ]]; then
+        echo "[prep_for_rpm] SKIP $name — not built yet ($sentinel not found)"
+        return
+    fi
+    echo "[prep_for_rpm] === $name ==="
+    local stage="$STAGE_ROOT/$name"
+    rm -rf "$stage"
+
+    echo "  staging $srcdir -> $stage"
+    cp -a "$srcdir" "$stage"
+
+    echo "  stripping vestigial /work RPATH entries..."
+    clean_rpaths "$stage"
+
+    local out="$OUTDIR/${name}-${SYSTEM}.tar.gz"
+    echo "  tarring -> $out"
+    tar -C "$STAGE_ROOT" -czf "$out" "$name"
+
+    rm -rf "$stage"
+    echo "  done: $out ($(du -h "$out" | cut -f1))"
+}
+
+TARGETS="${1:-all}"
+
+if [[ "$TARGETS" == "qt6" || "$TARGETS" == "all" ]]; then
+    package "qt6" "$B/qt6" "$B/qt6/lib/cmake/Qt6/Qt6Config.cmake"
+fi
+if [[ "$TARGETS" == "paraview" || "$TARGETS" == "all" ]]; then
+    package "paraview-install" "$B/paraview-install" "$B/paraview-install/bin/paraview"
+fi
+if [[ "$TARGETS" == "paraview-osmesa" || "$TARGETS" == "all" ]]; then
+    package "paraview-osmesa-install" "$B/paraview-osmesa-install" "$B/paraview-osmesa-install/bin/pvserver"
+fi
+
+echo ""
+echo "[prep_for_rpm] Output tarballs in: $OUTDIR"
+ls -la "$OUTDIR"/*"-${SYSTEM}.tar.gz" 2>/dev/null || true
+echo ""
+echo "Drop these into your RPM build environment's SOURCES/ dir, renamed to match"
+echo "whatever the corresponding .spec's Source: tag expects."
