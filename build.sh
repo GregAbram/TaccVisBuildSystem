@@ -39,28 +39,16 @@ build_qt6() {
 }
 
 build_paraview() {
-    local pdir="$HERE/Paraview/$SYSTEM"
-    if [[ ! -f "$pdir/setup_deps.sh" ]]; then
-        echo "[build.sh] ERROR: Paraview/$SYSTEM/setup_deps.sh not found"
+    if [[ ! -f "$HERE/Paraview/build.sh" ]]; then
+        echo "[build.sh] ERROR: Paraview/build.sh not found"
         return 1
     fi
-    # Deliberately NOT going through Paraview/build.sh here -- it always
-    # calls setup_deps.sh with no arguments before dispatching to any step,
-    # which (unaware Qt6 is promoted) re-fetches the Qt source tarball every
-    # time for no reason. --skip-qt avoids that; paraview-superbuild itself
-    # is still fetched normally. pv.bld/pvo.bld invoked directly since their
-    # own qt6 is skipped too (see Paraview's git log for the promotion commit).
-    echo "[build.sh] === Paraview ($SYSTEM) — setup_deps (--skip-qt) ==="
-    bash "$pdir/setup_deps.sh" --skip-qt || {
-        echo "[build.sh] FAILED: Paraview setup_deps.sh"
-        return 1
-    }
-
-    echo "[build.sh] === Paraview ($SYSTEM) — GUI ==="
-    bash "$pdir/paraview/pv.bld" || return 1
-
-    echo "[build.sh] === Paraview ($SYSTEM) — OSMesa ==="
-    bash "$pdir/paraview-osmesa/pvo.bld"
+    # Paraview/build.sh's own "all" now just does pv.bld + pvo.bld -- its
+    # qt6.bld step and Qt-fetching setup_deps.sh logic were removed once Qt6
+    # was promoted (see Paraview's git log), so delegating normally is safe
+    # again (no more redundant Qt6 rebuild to route around).
+    echo "[build.sh] === Paraview ($SYSTEM) ==="
+    (cd "$HERE/Paraview" && bash build.sh all)
 }
 
 build_visit() {
