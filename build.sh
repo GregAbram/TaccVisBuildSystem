@@ -43,8 +43,14 @@ build_paraview() {
         echo "[build.sh] ERROR: Paraview/build.sh not found"
         return 1
     fi
-    echo "[build.sh] === Paraview ($SYSTEM) ==="
-    (cd "$HERE/Paraview" && bash build.sh all)
+    # Deliberately NOT "all" -- Paraview/build.sh's "all" includes its own
+    # private qt6.bld step, which pv.bld/pvo.bld no longer use now that Qt6
+    # is promoted (see Paraview's git log). Run the GUI and OSMesa steps
+    # directly instead, so Qt6 only gets built once, via build_qt6() above.
+    echo "[build.sh] === Paraview ($SYSTEM) — GUI ==="
+    (cd "$HERE/Paraview" && bash build.sh paraview) || return 1
+    echo "[build.sh] === Paraview ($SYSTEM) — OSMesa ==="
+    (cd "$HERE/Paraview" && bash build.sh paraview-osmesa)
 }
 
 build_visit() {
