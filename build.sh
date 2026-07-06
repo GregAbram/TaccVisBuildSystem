@@ -39,18 +39,28 @@ build_qt6() {
 }
 
 build_paraview() {
-    if [[ ! -f "$HERE/Paraview/build.sh" ]]; then
-        echo "[build.sh] ERROR: Paraview/build.sh not found"
+    local pdir="$HERE/Paraview/$SYSTEM"
+    if [[ ! -f "$pdir/setup_deps.sh" ]]; then
+        echo "[build.sh] ERROR: Paraview/$SYSTEM/setup_deps.sh not found"
         return 1
     fi
-    # Deliberately NOT "all" -- Paraview/build.sh's "all" includes its own
-    # private qt6.bld step, which pv.bld/pvo.bld no longer use now that Qt6
-    # is promoted (see Paraview's git log). Run the GUI and OSMesa steps
-    # directly instead, so Qt6 only gets built once, via build_qt6() above.
+    # Deliberately NOT going through Paraview/build.sh here -- it always
+    # calls setup_deps.sh with no arguments before dispatching to any step,
+    # which (unaware Qt6 is promoted) re-fetches the Qt source tarball every
+    # time for no reason. --skip-qt avoids that; paraview-superbuild itself
+    # is still fetched normally. pv.bld/pvo.bld invoked directly since their
+    # own qt6 is skipped too (see Paraview's git log for the promotion commit).
+    echo "[build.sh] === Paraview ($SYSTEM) — setup_deps (--skip-qt) ==="
+    bash "$pdir/setup_deps.sh" --skip-qt || {
+        echo "[build.sh] FAILED: Paraview setup_deps.sh"
+        return 1
+    }
+
     echo "[build.sh] === Paraview ($SYSTEM) — GUI ==="
-    (cd "$HERE/Paraview" && bash build.sh paraview) || return 1
+    bash "$pdir/paraview/pv.bld" || return 1
+
     echo "[build.sh] === Paraview ($SYSTEM) — OSMesa ==="
-    (cd "$HERE/Paraview" && bash build.sh paraview-osmesa)
+    bash "$pdir/paraview-osmesa/pvo.bld"
 }
 
 build_visit() {
