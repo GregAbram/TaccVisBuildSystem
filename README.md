@@ -28,10 +28,10 @@ What's still needed:
 
 - **Have ParaView's `pv.bld` build against this install tree** instead of its own
   private one (`QT6DIR="$BUILD/qt6"` → point at this repo's `build/{system}/qt6`
-  instead) — the actual "promotion" step. Not done yet, and deliberately not
-  attempted on any system with a completed build; see main
-  [README.md](../README.md) "Status per app" for which systems are safe to
-  experiment on.
+  instead) — the actual "promotion" step. Not done yet. No completed builds exist
+  anywhere in `TaccVisBuildSystem` (no `build/`/`sources/` at all — see main
+  [README.md](../README.md)), so there's no differential risk between systems for
+  this experiment; pick whichever is most convenient to test on.
 - **Module creation** — package a completed build as a proper Lmod `qt6` module
   once the above is proven to work for at least one system.
 - Decide whether both Qt 6.8.3 (what TPBS currently builds) and Qt 6.4.2 (VisIt's
