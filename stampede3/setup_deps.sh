@@ -1,0 +1,139 @@
+#!/bin/bash
+# setup_deps.sh — Stampede3 (Rocky 8 x86_64) Qt6 build
+#
+# Rocky 8 x86_64 — identical RPM set to ls6.
+#
+# Sets up:
+#   sources/stampede3/deps/usr/        XCB/xkb devel RPMs (Rocky 8 x86_64)
+#   sources/qt-everywhere-src-6.8.3/  Qt source (shared across systems)
+#
+# Run from a LOGIN NODE (internet access required).
+set -euo pipefail
+
+HERE="$(realpath "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)")"
+TREE="$(realpath "$(cd "$HERE/.." && pwd)")"
+SOURCES="$TREE/sources"
+SRC_SYS="$SOURCES/stampede3"
+DEPSDIR="$SRC_SYS/deps"
+
+# ── XCB/xkb deps (Rocky 8 x86_64 — same as ls6) ─────────────────────────────
+echo "[setup_deps] Fetching XCB/xkb RPMs for stampede3 (Rocky 8 x86_64)..."
+mkdir -p "$DEPSDIR"
+cd "$DEPSDIR"
+
+ARCH=x86_64
+APPSTREAM="https://dl.rockylinux.org/pub/rocky/8/AppStream/${ARCH}/os/Packages"
+BASEOS="https://dl.rockylinux.org/pub/rocky/8/BaseOS/${ARCH}/os/Packages"
+POWERTOOLS="https://dl.rockylinux.org/pub/rocky/8/PowerTools/${ARCH}/os/Packages"
+CRB="https://dl.rockylinux.org/pub/rocky/8/CRB/${ARCH}/os/Packages"
+EPEL="https://dl.fedoraproject.org/pub/epel/8/Everything/${ARCH}/Packages"
+
+fetch_pkg() {
+    local repo="$1" letterdir="$2" pkgname="$3"
+    local listing_url="${repo}/${letterdir}/"
+    local fname
+    fname=$(curl -fsL "$listing_url" \
+        | grep -oE "${pkgname}-[0-9][^\"]*\.${ARCH}\.rpm" \
+        | sort -V | tail -n1 || true)
+    [[ -z "$fname" ]] && { echo "  !! not found: $pkgname"; return 0; }
+    [[ -f "$fname" ]]  && { echo "  have $fname"; return 0; }
+    echo "  fetching $fname"
+    curl -fsSLO "${listing_url}${fname}"
+}
+
+fetch_pkg "$BASEOS"     l libxcb
+fetch_pkg "$APPSTREAM"  l libxcb-devel
+fetch_pkg "$BASEOS"     l libX11-xcb
+fetch_pkg "$APPSTREAM"  l libxkbcommon
+fetch_pkg "$APPSTREAM"  l libxkbcommon-devel
+fetch_pkg "$APPSTREAM"  l libxkbcommon-x11
+fetch_pkg "$APPSTREAM"  x xcb-util
+fetch_pkg "$APPSTREAM"  x xcb-util-image
+fetch_pkg "$APPSTREAM"  x xcb-util-keysyms
+fetch_pkg "$APPSTREAM"  x xcb-util-renderutil
+fetch_pkg "$APPSTREAM"  x xcb-util-wm
+fetch_pkg "$EPEL"       x xcb-util-cursor
+fetch_pkg "$EPEL"       x xcb-util-cursor-devel
+for repo in "$POWERTOOLS" "$CRB"; do
+    fetch_pkg "$repo" x xcb-util-devel
+    fetch_pkg "$repo" x xcb-util-image-devel
+    fetch_pkg "$repo" x xcb-util-keysyms-devel
+    fetch_pkg "$repo" x xcb-util-renderutil-devel
+    fetch_pkg "$repo" x xcb-util-wm-devel
+    fetch_pkg "$repo" l libxkbcommon-x11-devel
+done
+
+echo "[setup_deps] Extracting RPMs..."
+for rpm in *.rpm; do
+    [[ -e "$rpm" ]] || continue
+    rpm2cpio "$rpm" | cpio -idmv 2>/dev/null
+done
+
+PCDIR="$DEPSDIR/usr/lib64/pkgconfig"
+mkdir -p "$PCDIR"
+
+if compgen -G "${PCDIR}/*.pc" >/dev/null; then
+    for pc in "${PCDIR}"/*.pc; do
+        if grep -qE '^(prefix|exec_prefix)=/usr$|^(libdir|includedir)=/usr/' "$pc"; then
+            sed -i \
+                -e "s|^prefix=/usr\$|prefix=${DEPSDIR}/usr|" \
+                -e "s|^exec_prefix=/usr\$|exec_prefix=${DEPSDIR}/usr|" \
+                -e "s|^libdir=/usr/lib64\$|libdir=${DEPSDIR}/usr/lib64|" \
+                -e "s|^includedir=/usr/include\$|includedir=${DEPSDIR}/usr/include|" \
+                "$pc"
+        fi
+    done
+fi
+
+_synth_pc() {
+    local name="$1" desc="$2" ver="$3" requires="$4" lib="$5"
+    local f="$PCDIR/${name}.pc"
+    [[ -f "$f" ]] && { echo "  $name.pc already present"; return; }
+    cat > "$f" <<EOF
+prefix=${DEPSDIR}/usr
+libdir=\${prefix}/lib64
+includedir=\${prefix}/include
+Name: $name
+Description: $desc
+Version: $ver
+Requires: $requires
+Libs: -L\${libdir} $lib
+Cflags: -I\${includedir}
+EOF
+    echo "  synthesized $name.pc"
+}
+
+XKBVER=$(rpm -q --queryformat '%{VERSION}' -p libxkbcommon-x11-devel-*.rpm 2>/dev/null | head -1 || echo 0.0.0)
+CURSORVER=$(rpm -q --queryformat '%{VERSION}' -p xcb-util-cursor-devel-*.rpm 2>/dev/null | head -1 || echo 0.0.0)
+RENDERUTILVER=$(rpm -q --queryformat '%{VERSION}' -p xcb-util-renderutil-[0-9]*.rpm 2>/dev/null | head -1 || echo 0.0.0)
+IMAGEVER=$(rpm -q --queryformat '%{VERSION}' -p xcb-util-image-[0-9]*.rpm 2>/dev/null | head -1 || echo 0.0.0)
+
+_synth_pc xkbcommon-x11   "XKB X11 support"   "$XKBVER"      "xkbcommon"                    "-lxkbcommon-x11"
+_synth_pc xcb-cursor       "XCB cursor"         "$CURSORVER"   "xcb xcb-renderutil xcb-image" "-lxcb-cursor"
+_synth_pc xcb-renderutil   "XCB render util"    "$RENDERUTILVER" "xcb xcb-render"             "-lxcb-render-util"
+_synth_pc xcb-image        "XCB image"          "$IMAGEVER"    "xcb xcb-shm"                  "-lxcb-image"
+
+cd "$TREE"
+
+# ── Shared Qt source (locked against concurrent setup_deps on other systems) ──
+QT_SRC="$SOURCES/qt-everywhere-src-6.8.3"
+mkdir -p "$SOURCES"
+(
+    flock -x -w 7200 9 || { echo "[setup_deps] ERROR: timed out waiting for shared-sources lock"; exit 1; }
+
+    if [[ ! -d "$QT_SRC" ]]; then
+        echo "[setup_deps] Downloading Qt 6.8.3 source..."
+        cd "$SOURCES"
+        curl -fsSLO https://download.qt.io/archive/qt/6.8/6.8.3/single/qt-everywhere-src-6.8.3.tar.xz
+        tar xf qt-everywhere-src-6.8.3.tar.xz && rm -f qt-everywhere-src-6.8.3.tar.xz
+        cd "$TREE"
+    else
+        echo "[setup_deps] Qt source already present"
+    fi
+
+) 9>"$SOURCES/.shared-sources.lock"
+
+echo ""
+echo "[setup_deps] stampede3 sources ready:"
+echo "  deps   : $DEPSDIR/usr/"
+echo "  qt src : $QT_SRC"
