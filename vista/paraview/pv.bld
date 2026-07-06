@@ -39,7 +39,15 @@ OPTIXDIR="$SOURCES/$SYSTEM/NVIDIA-OptiX-SDK-9.1.0-linux64-aarch64"
 ISPC="$ISPC_DIR/bin/ispc"
 
 # ── Artifacts ─────────────────────────────────────────────────────────────
-QT6DIR="$BUILD/qt6"
+# Promoted Qt6 (TaccVisBuildSystem/Qt6/), not a private build — see
+# ../../../Qt6/README.md for why. Relative path assumes Paraview and Qt6
+# remain siblings under the same TaccVisBuildSystem checkout.
+QT6DIR="$(realpath "$HERE/../../../Qt6")/build/$SYSTEM/qt6"
+[[ -f "$QT6DIR/lib/cmake/Qt6/Qt6Config.cmake" ]] || {
+    echo "ERROR: promoted Qt6 not found at $QT6DIR"
+    echo "       build it first: cd \$TaccVisBuildSystem/Qt6 && bash build.sh"
+    exit 1
+}
 BLDDIR="$BUILD/paraview/paraview_build"
 PVDIR="$BUILD/paraview-install"
 
