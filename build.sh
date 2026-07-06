@@ -4,8 +4,11 @@
 # all sources and deps are present, then runs build steps.
 #
 # Usage:
-#   bash build.sh [qt6|paraview|paraview-osmesa|all]
+#   bash build.sh [paraview|paraview-osmesa|all]
 #   SYSTEM=ls6 bash build.sh paraview     # override system detection
+#
+# Qt6 is no longer built here — it's provided by the promoted ../Qt6 project
+# (see pv.bld/pvo.bld's QT6DIR).
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -53,16 +56,14 @@ run_step() {
 }
 
 case "$STEP" in
-    qt6)             run_step qt6.bld ;;
     paraview)        run_step paraview/pv.bld ;;
     paraview-osmesa) run_step paraview-osmesa/pvo.bld ;;
     all)
-        run_step qt6.bld
         run_step paraview/pv.bld
         run_step paraview-osmesa/pvo.bld
         ;;
     *)
-        echo "Usage: $0 [qt6|paraview|paraview-osmesa|all]"
+        echo "Usage: $0 [paraview|paraview-osmesa|all]"
         exit 1
         ;;
 esac

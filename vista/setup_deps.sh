@@ -9,7 +9,11 @@
 #   sources/paraview-superbuild/                     ParaView superbuild git clone (shared)
 #   sources/qt-everywhere-src-6.8.3/                Qt source (shared)
 #
-# Usage: bash setup_deps.sh [--skip-qt] [--skip-pvsrc]
+# Usage: bash setup_deps.sh [--skip-pvsrc]
+#
+# Qt6 is no longer built or fetched here — it's provided by the promoted
+# ../../Qt6 project (see pv.bld/pvo.bld's QT6DIR). This script only sets up
+# what ParaView itself still needs directly.
 #
 # NOTE: The OptiX SDK requires an NVIDIA developer account and cannot be
 # downloaded automatically. After running this script, download:
@@ -26,10 +30,9 @@ SOURCES="$TREE/sources"
 SRC_SYS="$SOURCES/vista"
 DEPSDIR="$SRC_SYS/deps"
 
-SKIP_QT=0; SKIP_PVSRC=0
+SKIP_PVSRC=0
 for arg in "$@"; do
     case "$arg" in
-        --skip-qt)    SKIP_QT=1 ;;
         --skip-pvsrc) SKIP_PVSRC=1 ;;
     esac
 done
@@ -134,7 +137,6 @@ cd "$TREE"
 
 # ── Shared sources (locked against concurrent setup_deps on other systems) ──
 PV_SRC="$SOURCES/paraview-superbuild"
-QT_SRC="$SOURCES/qt-everywhere-src-6.8.3"
 mkdir -p "$SOURCES"
 (
     flock -x -w 7200 9 || { echo "[setup_deps] ERROR: timed out waiting for shared-sources lock"; exit 1; }
@@ -148,18 +150,6 @@ mkdir -p "$SOURCES"
             cd "$PV_SRC" && git submodule update --init --recursive && cd "$TREE"
         else
             echo "[setup_deps] paraview-superbuild already cloned"
-        fi
-    fi
-
-    if [[ $SKIP_QT -eq 0 ]]; then
-        if [[ ! -d "$QT_SRC" ]]; then
-            echo "[setup_deps] Downloading Qt 6.8.3 source..."
-            cd "$SOURCES"
-            curl -fsSLO https://download.qt.io/archive/qt/6.8/6.8.3/single/qt-everywhere-src-6.8.3.tar.xz
-            tar xf qt-everywhere-src-6.8.3.tar.xz && rm -f qt-everywhere-src-6.8.3.tar.xz
-            cd "$TREE"
-        else
-            echo "[setup_deps] Qt source already present"
         fi
     fi
 

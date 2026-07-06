@@ -90,21 +90,6 @@ check_build() {
            "$label" "$status" "$ts_str"
 }
 
-# check_qxcb QT6DIR — once qt6 is installed, verify libqxcb.so got built
-# (the xcb platform plugin; without it Qt has no way to open an X11 window).
-check_qxcb() {
-    local qt6dir="$1"
-    local qxcb="$qt6dir/plugins/platforms/libqxcb.so"
-
-    [[ -f "$qt6dir/lib/cmake/Qt6/Qt6Config.cmake" ]] || return
-
-    if [[ -f "$qxcb" ]]; then
-        printf "      ${GRN}✓${NC} libqxcb.so  %s\n" "$(_mstr "$qxcb")"
-    else
-        printf "      ${RED}✗ libqxcb.so missing${NC} (expected %s)\n" "$qxcb"
-    fi
-}
-
 # ── Sources check ─────────────────────────────────────────────────────────────
 check_sources() {
     local system="$1"
@@ -112,7 +97,6 @@ check_sources() {
     local parts=()
     [[ -d "$src/deps/usr" ]]              && parts+=("deps") || parts+=("${RED}deps missing${NC}")
     [[ -d "$SOURCES/paraview-superbuild" ]] && parts+=("pvsrc") || parts+=("${YLW}pvsrc missing${NC}")
-    [[ -d "$SOURCES/qt-everywhere-src-6.8.3" ]] && parts+=("qtsrc") || parts+=("${YLW}qtsrc missing${NC}")
     case "$system" in
         ls6)
             [[ -f "$src/tools/bin/patchelf" ]] && parts+=("tools") || parts+=("${RED}tools missing${NC}")
@@ -149,24 +133,11 @@ for SYSTEM in frontera ls6 stampede3 vista; do
 
     # Build dir doesn't exist → all targets not started
     if [[ ! -d "$B" ]]; then
-        printf "  ${DIM}[ ] %-28s not started (build.sh not yet run on %s)${NC}\n" \
-               "qt6" "$SYSTEM"
         printf "  ${DIM}[ ] %-28s not started${NC}\n" "paraview (GUI)"
         printf "  ${DIM}[ ] %-28s not started${NC}\n" "paraview-osmesa"
-        (( total += 3 ))
+        (( total += 2 ))
         continue
     fi
-
-    # Qt6
-    case "$SYSTEM" in
-        frontera) QT_BUILD="$B/qt6-build" ;;
-        ls6)      QT_BUILD="$B/qt6.build-dir" ;;
-        *)        QT_BUILD="$B/qt-build" ;;
-    esac
-    check_build "qt6" \
-        "$B/qt6/lib/cmake/Qt6/Qt6Config.cmake" \
-        "$QT_BUILD" "$QT_BUILD/config.summary"
-    check_qxcb "$B/qt6"
 
     # ParaView GUI
     case "$SYSTEM" in
@@ -186,8 +157,7 @@ for SYSTEM in frontera ls6 stampede3 vista; do
         "$B/paraview-osmesa-install/bin/pvserver" \
         "$PVO_BUILD" "$PVO_BUILD/mk.out"
 
-    (( total += 3 ))
-    [[ -f "$B/qt6/lib/cmake/Qt6/Qt6Config.cmake" ]]          && (( done_++ ))
+    (( total += 2 ))
     [[ -f "$B/paraview-install/bin/paraview" ]]               && (( done_++ ))
     [[ -f "$B/paraview-osmesa-install/bin/pvserver" ]]        && (( done_++ ))
 done
