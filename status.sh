@@ -44,8 +44,29 @@ check_build() {
     local icon status color ts_str
 
     if [[ -f "$sentinel" ]]; then
-        icon="✓"; color="$GRN"; status="DONE"
-        ts_str=$(_mstr "$sentinel")
+        # Sentinel existing only proves a PAST build finished — it doesn't mean
+        # nothing has changed since. A single successful build's log naturally
+        # finishes writing a few minutes after intermediate sentinels appear
+        # (install runs in stages), so only flag a REBUILD when the log is
+        # substantially newer than the sentinel (>1h) — a real second attempt,
+        # not just normal end-of-build lag within one run.
+        local gap=0
+        if [[ -f "$logfile" ]]; then
+            gap=$(( $(_mtime "$logfile") - $(_mtime "$sentinel") ))
+        fi
+        if [[ "$gap" -gt 3600 ]]; then
+            local age; age=$(_age_h "$logfile")
+            if [[ -n "$age" && "$age" -lt 12 ]]; then
+                icon="⟳"; color="$YLW"; status="REBUILDING?"
+                ts_str="was done $(_mstr "$sentinel")  —  log $(_mstr "$logfile")"
+            else
+                icon="✓"; color="$GRN"; status="DONE"
+                ts_str="$(_mstr "$sentinel")  (stale rebuild attempt: $(_mstr "$logfile"))"
+            fi
+        else
+            icon="✓"; color="$GRN"; status="DONE"
+            ts_str=$(_mstr "$sentinel")
+        fi
     elif [[ -f "$logfile" ]]; then
         local age; age=$(_age_h "$logfile")
         ts_str="log $(_mstr "$logfile")"
