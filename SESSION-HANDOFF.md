@@ -91,44 +91,51 @@ DEBUG-BOOTSTRAP.md (found and fixed: the universal `-lssp -no-pie
 -fno-stack-protector` GCC-hardening workaround wasn't documented anywhere;
 VisIt's Frontera `EXTERNAL_QT_DIR` cross-repo dependency wasn't documented).
 
-## Exactly what's in progress right now (the clean-architecture cleanup)
+## Clean-architecture cleanup — DONE
 
-Goal: remove ALL Qt6-building machinery from `Paraview/` (the submodule
+Goal was: remove ALL Qt6-building machinery from `Paraview/` (the submodule
 copy only), so Qt6 exists solely in `Qt6/` and `Paraview` only references
-its install tree.
+its install tree. This is complete as of commit `4574b0f` at the
+`TaccVisBuildSystem` root (`Paraview` submodule at `fd6a897`, `Qt6` at
+`f92362d`).
 
-**Done:**
-- `git rm`'d `Paraview/{frontera,ls6,stampede3,vista}/qt6.bld` (staged, not
-  yet committed).
+**What was done:**
+- Deleted `Paraview/{frontera,ls6,stampede3,vista}/qt6.bld` entirely.
+- Stripped the Qt-fetch logic out of all four `Paraview/{system}/setup_deps.sh`:
+  removed the `SKIP_QT` variable, the `--skip-qt` flag, and the "Downloading
+  Qt 6.8.3 source" block. Kept `--skip-pvsrc` and the `paraview-superbuild`
+  clone (unrelated to Qt6, still needed).
+- `Paraview/build.sh`: removed the `qt6` case and its call from `all)`;
+  usage string is now `[paraview|paraview-osmesa|all]`.
+- `Paraview/status.sh`: removed `qt6`'s `check_build`/`check_qxcb` calls, the
+  per-system `QT_BUILD` case, the now-dead `check_qxcb` function, the stale
+  `qtsrc` entry in `check_sources`, and adjusted target counts from 3 to 2
+  per system.
+- Top-level `build.sh`'s `build_paraview()`: simplified back to delegating
+  straight to `Paraview/build.sh all` (the bypass-with-`--skip-qt` workaround
+  is no longer needed now that `Paraview/build.sh` itself has no qt6 step).
+- Found and fixed a related oversight: `Qt6/` never had a `.gitignore`, so
+  its `build/`/`sources/` (now populated by the user's actual Stampede3
+  build) were making the submodule look "dirty" at the parent level. Added
+  one matching TPBS/TVBS's convention.
+- Also committed `TaccVisBuildSystem/README.md`, which had been sitting
+  untracked since the repo was first created.
+- All changes syntax-checked (`bash -n`) and functionally verified via
+  `status.sh` before committing. Everything above lives only in the
+  `Paraview`/`Qt6` submodules and the `TaccVisBuildSystem` root — nothing
+  was pushed anywhere, and TPBS/TVBS are untouched, per the deferred
+  branch-vs-sever decision above.
 
-**Not yet done:**
-- Strip the Qt-fetch logic out of `Paraview/{system}/setup_deps.sh` for all
-  four systems: remove the `SKIP_QT` variable, the `--skip-qt` flag parsing,
-  and the "Downloading Qt 6.8.3 source" block (inside the `flock`-protected
-  shared-sources section). Keep `--skip-pvsrc` and the `paraview-superbuild`
-  clone — that's unrelated to Qt6 and still needed. (An edit to frontera's
-  copy was drafted but got interrupted before applying — needs to be
-  (re)applied, then the same change made to ls6/stampede3/vista.)
-- `Paraview/build.sh`: remove the `qt6) run_step qt6.bld ;;` case and the
-  `run_step qt6.bld` line from the `all)` sequence; update the usage string
-  from `[qt6|paraview|paraview-osmesa|all]` to `[paraview|paraview-osmesa|all]`.
-- `Paraview/status.sh`: remove the `qt6` `check_build`/`check_qxcb` calls,
-  the per-system `QT_BUILD` case statement, the "qt6 not started" line in the
-  no-build-dir fallback, and adjust the `total`/`done_` counters (currently
-  `+= 3` per system, should become `+= 2` since only `paraview (GUI)` and
-  `paraview-osmesa` remain as targets).
-- Top-level `TaccVisBuildSystem/build.sh`'s `build_paraview()`: currently
-  calls `Paraview/{system}/setup_deps.sh --skip-qt` — once the Qt-fetch logic
-  is gone from that script entirely, `--skip-qt` becomes meaningless (nothing
-  to skip). Simplify to call `setup_deps.sh` with no flag.
-- Syntax-check everything (`bash -n`), then commit inside the `Paraview`
-  submodule, then `git add Paraview && git commit` at the `TaccVisBuildSystem`
-  root to bump the pointer. Same one-directional, no-push rule as everything
-  else — this stays local until the branch/sever decision is made later.
-- Optionally: a documentation pass on `Paraview/README.md`/`DEBUG-BOOTSTRAP.md`,
-  which still describe the old private-Qt6-building behavior — not done yet,
-  lower priority than the functional script changes above.
+**Still open / not done:**
+- User still needs to rerun `bash build.sh qt6` on Stampede3 (the
+  `libqxcb.so` fix from earlier — deleted stale deps, hasn't been rebuilt
+  since).
+- Optional, lower priority: a documentation pass on `Paraview/README.md`/
+  `DEBUG-BOOTSTRAP.md`, which still describe the old private-Qt6-building
+  behavior in prose (not functionally wrong, just stale wording).
+- The actual branch-vs-sever decision for TPBS/TVBS, deferred until the
+  promotion is proven working end-to-end (see "Big picture decisions" above).
 
-If resuming in a new session: point Claude at this file and the phrase
-"continue the Paraview clean-architecture cleanup described in
-SESSION-HANDOFF.md" should be enough context to pick up exactly here.
+If resuming in a new session: this specific task is done — check
+`git log`/`git submodule status` at the `TaccVisBuildSystem` root to
+confirm, then move on to whatever's next.
