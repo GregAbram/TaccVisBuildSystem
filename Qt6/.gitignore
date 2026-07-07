@@ -1,0 +1,14 @@
+# Build artifacts — created at runtime, never committed
+build/
+
+# Downloaded sources — large, reproducible via setup_deps.sh
+sources/
+
+# Log files that may land outside build/
+*.log
+*.out
+
+# macOS metadata
+.DS_Store
+.fuse_hidden*
+._*
