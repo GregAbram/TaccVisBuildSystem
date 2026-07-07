@@ -1,0 +1,97 @@
+#!/bin/bash
+# vtk.bld — standalone VTK 9.5.0 (GUI variant: X11/GLX + Qt6, no MPI) for Lonestar6
+# Usage: bash vtk.bld 2>&1 | tee bld.out
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SYSTEM=ls6
+TREE="$(realpath "$(cd "$HERE/../.." && pwd)")"   # TaccVisBuildSystem/VTK/ (symlinks resolved)
+SOURCES="$TREE/sources"
+BUILD="$TREE/build/$SYSTEM"
+VTK_SRC="$SOURCES/VTK"
+
+# Reuse Paraview's own compiler/MPI module setup — same stack, no need for a
+# second copy of ls6.env. See Paraview/ls6/ls6.env (already loads a working
+# python/3.12.11 module, unlike Frontera — see ../NOTES.md).
+PARAVIEW_DIR="$(realpath "$HERE/../../../Paraview")"
+source "$PARAVIEW_DIR/$SYSTEM/$SYSTEM.env"
+[[ "${BASH_SOURCE[0]}" == "${0}" ]] && set -euo pipefail
+
+# hdf5/netcdf/eigen are TACC modules here, not vendored — see ../NOTES.md.
+# Versions common to all four systems for hdf5/netcdf/eigen.
+module load hdf5/1.14.6 netcdf/4.9.2 eigen/3.4.0
+
+[[ -f "$VTK_SRC/CMakeLists.txt" ]] || {
+    echo "[vtk.bld] ERROR: $VTK_SRC not populated — run setup_deps.sh first"
+    exit 1
+}
+
+# Promoted Qt6 (TaccVisBuildSystem/Qt6/) — same install Paraview points at.
+QT6DIR="$(realpath "$HERE/../../../Qt6")/build/$SYSTEM/qt6"
+[[ -f "$QT6DIR/lib/cmake/Qt6/Qt6Config.cmake" ]] || {
+    echo "[vtk.bld] ERROR: promoted Qt6 not found at $QT6DIR"
+    echo "          build it first: cd \$TaccVisBuildSystem/Qt6 && bash build.sh"
+    exit 1
+}
+
+# xcb/xkbcommon-x11 deps, needed by VTK::GUISupportQt the same way ParaView's
+# own libvtkGUISupportQt needs them — reused from Paraview's own extraction
+# rather than fetching a third copy of the same RPMs.
+PV_DEPSDIR="$PARAVIEW_DIR/sources/$SYSTEM/deps/usr"
+# VTK's own extraction — just lz4 on ls6 (see ../ls6/setup_deps.sh; ls6 already
+# has libjpeg-turbo-devel from the system, unlike vista).
+VTK_DEPSDIR="$SOURCES/$SYSTEM/deps/usr"
+
+BLDDIR="$BUILD/vtk/vtk-build"
+VTKDIR="$BUILD/vtk-install"
+
+export PKG_CONFIG_PATH="$PV_DEPSDIR/lib64/pkgconfig:$VTK_DEPSDIR/lib64/pkgconfig:$QT6DIR/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+export LD_LIBRARY_PATH="$PV_DEPSDIR/lib64:$VTK_DEPSDIR/lib64:$QT6DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export QT_PLUGIN_PATH="$QT6DIR/plugins"
+export QT_QPA_PLATFORM_PLUGIN_PATH="$QT_PLUGIN_PATH/platforms"
+
+mkdir -p "$BLDDIR"
+cd "$BLDDIR"
+
+echo "CMAKE VERSION: $(cmake --version | head -1)"
+# CMake/FindLZ4.cmake (VTK's own) does a plain find_path/find_library with no
+# pkg-config fallback and no default search of our custom extraction dir — so
+# PKG_CONFIG_PATH/LD_LIBRARY_PATH above are invisible to it. Hit this directly
+# on stampede3 2026-07-06: "Could NOT find LZ4 (missing: LZ4_LIBRARY
+# LZ4_INCLUDE_DIR)" — ls6 has the identical extraction shape, fixed the same way.
+cmake "$VTK_SRC" \
+  -G"Unix Makefiles" \
+  -DCMAKE_INSTALL_PREFIX="$VTKDIR" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=gcc \
+  -DCMAKE_CXX_COMPILER=g++ \
+  -DCMAKE_C_FLAGS="-fno-stack-protector" \
+  -DCMAKE_CXX_FLAGS="-fno-stack-protector" \
+  -DCMAKE_EXE_LINKER_FLAGS="-lssp -no-pie" \
+  -DCMAKE_SHARED_LINKER_FLAGS="-lssp" \
+  -DCMAKE_MODULE_LINKER_FLAGS="-lssp" \
+  -DVTK_USE_X=ON \
+  -DVTK_GROUP_ENABLE_Qt=YES \
+  -DVTK_MODULE_ENABLE_VTK_GUISupportQt=YES \
+  -DVTK_QT_VERSION=6 \
+  -DQt6_DIR="$QT6DIR/lib/cmake/Qt6" \
+  -DVTK_GROUP_ENABLE_MPI=NO \
+  -DVTK_WRAP_PYTHON=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_hdf5=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_netcdf=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_eigen=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_zlib=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_png=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_jpeg=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_tiff=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_expat=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_sqlite=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_freetype=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_lz4=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_lzma=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_libxml2=ON \
+  -DCMAKE_PREFIX_PATH="$PV_DEPSDIR;$VTK_DEPSDIR" \
+  -DLZ4_LIBRARY="$VTK_DEPSDIR/lib64/liblz4.so" \
+  -DLZ4_INCLUDE_DIR="$VTK_DEPSDIR/include" \
+  2>&1 | tee cfg.out
+
+make -j10 install 2>&1 | tee mk.out

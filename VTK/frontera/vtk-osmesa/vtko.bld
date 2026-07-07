@@ -1,0 +1,80 @@
+#!/bin/bash
+# vtko.bld — standalone VTK 9.5.0 (headless/OSMesa + MPI variant, no Qt) for Frontera
+# Usage: bash vtko.bld 2>&1 | tee bld.out
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SYSTEM=frontera
+TREE="$(realpath "$(cd "$HERE/../.." && pwd)")"   # TaccVisBuildSystem/VTK/ (symlinks resolved)
+SOURCES="$TREE/sources"
+BUILD="$TREE/build/$SYSTEM"
+VTK_SRC="$SOURCES/VTK"
+
+# Reuse Paraview's own compiler/MPI module setup — same stack, no need for a
+# second copy of frontera.env. See Paraview/frontera/frontera.env.
+PARAVIEW_DIR="$(realpath "$HERE/../../../Paraview")"
+source "$PARAVIEW_DIR/$SYSTEM/$SYSTEM.env"
+[[ "${BASH_SOURCE[0]}" == "${0}" ]] && set -euo pipefail
+
+# phdf5 (parallel)/pnetcdf/eigen are TACC modules here, not vendored — see
+# ../NOTES.md. hdf5/netcdf versions common to all four systems; pnetcdf has NO
+# version common to all four (ls6-only 1.14.1, stampede3-only 1.14.0) — this
+# is Frontera's own pin, other systems' vtko.bld pin their own.
+module load phdf5/1.14.6 pnetcdf/1.14.1 netcdf/4.9.2 eigen/3.4.0
+# libOSMesa.so is dlopen'd by VTK at RUNTIME, not linked at build time (no
+# VTK_OPENGL_HAS_OSMESA option exists in VTK 9.5.0 — checked the actual source;
+# that flag is a stale holdover in ParaView's own pvo.bld). `swr` (OpenSWR
+# software rasterizer) is the TACC module that ships a working libOSMesa.so;
+# loading it here just makes sure LD_LIBRARY_PATH is set for anything that
+# happens to check for it during configure, and documents the real runtime
+# dependency for whoever runs the installed binaries later.
+module load swr
+
+[[ -f "$VTK_SRC/CMakeLists.txt" ]] || {
+    echo "[vtko.bld] ERROR: $VTK_SRC not populated — run setup_deps.sh first"
+    exit 1
+}
+
+BLDDIR="$BUILD/vtk-osmesa/vtk-build"
+VTKDIR="$BUILD/vtk-osmesa-install"
+
+mkdir -p "$BLDDIR"
+cd "$BLDDIR"
+
+echo "CMAKE VERSION: $(cmake --version | head -1)"
+# Same Frontera Python fix as the GUI variant and Paraview/frontera/*.bld —
+# see ../NOTES.md and Paraview/frontera/paraview/pv.bld's comment.
+cmake "$VTK_SRC" \
+  -G"Unix Makefiles" \
+  -DCMAKE_INSTALL_PREFIX="$VTKDIR" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=gcc \
+  -DCMAKE_CXX_COMPILER=g++ \
+  -DCMAKE_C_FLAGS="-fno-stack-protector" \
+  -DCMAKE_CXX_FLAGS="-fno-stack-protector" \
+  -DCMAKE_EXE_LINKER_FLAGS="-lssp -no-pie" \
+  -DCMAKE_SHARED_LINKER_FLAGS="-lssp" \
+  -DCMAKE_MODULE_LINKER_FLAGS="-lssp" \
+  -DVTK_USE_X=OFF \
+  -DVTK_USE_WAYLAND=OFF \
+  -DVTK_DEFAULT_RENDER_WINDOW_HEADLESS=ON \
+  -DVTK_GROUP_ENABLE_Qt=NO \
+  -DVTK_GROUP_ENABLE_MPI=YES \
+  -DVTK_USE_MPI=ON \
+  -DVTK_WRAP_PYTHON=ON \
+  -DPython3_EXECUTABLE=/usr/bin/python3 \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_hdf5=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_netcdf=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_eigen=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_zlib=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_png=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_jpeg=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_tiff=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_expat=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_sqlite=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_freetype=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_lz4=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_lzma=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_libxml2=ON \
+  2>&1 | tee cfg.out
+
+make -j10 install 2>&1 | tee mk.out
