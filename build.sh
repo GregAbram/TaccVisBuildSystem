@@ -61,9 +61,16 @@ build_visit() {
 }
 
 build_vtk() {
-    echo "[build.sh] VTK: not implemented yet — see VTK/NOTES.md"
-    echo "[build.sh]   (tabled pending the qt6 module; placeholder only)"
-    return 1
+    if [[ ! -f "$HERE/VTK/build.sh" ]]; then
+        echo "[build.sh] ERROR: VTK/build.sh not found"
+        return 1
+    fi
+    # VTK/build.sh's "all" runs the GUI (vtk) then headless/OSMesa (vtk-osmesa)
+    # variants — same shape as Paraview/Visit's "all". Points at the promoted
+    # Qt6/ install like Paraview does, not an admin-managed qt6 module (that
+    # plan was superseded — see VTK/NOTES.md).
+    echo "[build.sh] === VTK ($SYSTEM) ==="
+    (cd "$HERE/VTK" && bash build.sh all)
 }
 
 RC=0
