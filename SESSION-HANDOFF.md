@@ -3,21 +3,140 @@
 Written as a checkpoint in case this session needs to restart. Covers what
 exists, what was decided, and exactly what's in progress right now.
 
-## Key locations
+**READ THIS FIRST — structural change (2026-07-07):** `TaccVisBuildSystem`
+is no longer a submodule superproject. Everything below describing
+Paraview/Qt6/VTK/Visit as *submodules*, TPBS/TVBS/TaccQt6BuildSystem/
+TaccVtkBuildSystem as *live upstreams*, and the pull-only sync workflow
+describes the **old** architecture — kept below for historical context, but
+none of it is current practice anymore. See "Submodules severed" below for
+what actually changed and why. If you're picking this up fresh, skip to
+that section and to "VTK build system — working end-to-end on vista" before
+reading the older material.
 
-- **TPBS** (live, actively building ParaView): `/work/01249/gda/PV-superbuild/TaccParaviewBuildSystem`
-- **TVBS** (live VisIt build system): `/work/01249/gda/VISIT/TaccVisitBuildSystem`
-- **TaccVisBuildSystem** (this consolidated repo): `/work/01249/gda/TaccVisBuildSystem`
-  — a git repo with four submodules: `Paraview` (cloned from TPBS), `Visit`
-  (cloned from TVBS), `Qt6` (new — see below), `VTK` (placeholder, tabled).
-- **TaccQt6BuildSystem**: `/work/01249/gda/TaccQt6BuildSystem` — standalone
-  sibling repo that `TaccVisBuildSystem/Qt6` is kept in sync with.
-- **TaccVtkBuildSystem**: `/work/01249/gda/TaccVtkBuildSystem` — same idea for
-  VTK (still just a placeholder). An older, untouched, non-git placeholder
-  `TaccVtkBuildTree` also still exists and was deliberately left alone.
+## Key locations (current)
+
+- **`TaccVisBuildSystem`**: `/work/01249/gda/TaccVisBuildSystem` — the live,
+  current repo. Plain git repo, no submodules. `Paraview/`, `Qt6/`, `VTK/`,
+  `Visit/` are ordinary tracked directories now (each still has its own
+  preserved commit history, reachable via `git log <fold-commit>^2 -- <path>`
+  — see "Submodules severed" for why plain `git log <path>` won't surface it
+  automatically).
+- **`TaccVisBuildSystem.old`**: `/work/01249/gda/TaccVisBuildSystem.old` —
+  the pre-severing repo (still has submodules), preserved as-is including its
+  `build/`/`sources/` state (vista's original working builds, before the
+  from-scratch retest) and old untracked cruft. Not touched going forward;
+  keep for reference/recovery only.
+- **TPBS/TVBS/`TaccQt6BuildSystem`/`TaccVtkBuildSystem`** (the old external
+  "upstream" repos — `/work/01249/gda/PV-superbuild/TaccParaviewBuildSystem`,
+  `/work/01249/gda/VISIT/TaccVisitBuildSystem`,
+  `/work/01249/gda/TaccQt6BuildSystem`, `/work/01249/gda/TaccVtkBuildSystem`
+  respectively): **no longer referenced by `TaccVisBuildSystem` at all.**
+  Still physically present on disk, untouched — not verified whether
+  anything *else* depends on them existing independently.
 - **mpi-diag/**: `/work/01249/gda/PV-superbuild/TaccParaviewBuildSystem/mpi-diag/`
   — minimal MPI test programs (`ping_ring.c`, `collectives_test.c`) written to
-  reproduce the PSM2 MPI bug independent of ParaView.
+  reproduce the PSM2 MPI bug independent of ParaView. Still lives under TPBS;
+  unaffected by the severing.
+
+## Submodules severed (2026-07-07)
+
+VTK's build system went from a placeholder to fully working end-to-end on
+vista this session (see next section) — which was the condition the old
+"branch vs. sever" decision (below, in the pre-severing material) was
+waiting on. Decided to sever: submodules kept breaking fresh clones because
+the project's own "pull-only, never push upstream" policy meant most local
+commits (everything except Qt6, which was the one project actually kept in
+sync with its upstream) only ever existed in `TaccVisBuildSystem`'s own
+submodule checkouts — never reachable from TPBS/`TaccVtkBuildSystem`/TVBS.
+A fresh `git clone --recurse-submodules` would fail with "Server does not
+allow request for unadvertised object" for any submodule ahead of its
+origin.
+
+**What was done:** removed all four submodules (`git submodule deinit` +
+`git rm`) and re-added each as a plain directory via the manual
+subtree-merge technique (`git merge -s ours --no-commit
+--allow-unrelated-histories` + `git read-tree --prefix=X/ -u` — `git
+subtree` itself isn't installed here), preserving full history as a second
+parent on each fold-in commit. Verified twice: once in a disposable test
+clone (`NBS`) to prove the mechanics before touching anything real, then
+applied to a second fresh clone (which became the real thing — see below).
+`build/`/`sources/` (gitignored, physically inside each project directory)
+survive fine since a *plain* directory doesn't get wiped the way
+`git rm`/`deinit` wipes a submodule.
+
+**Known limitation of this technique** (vs. the `git subtree` tool, which
+isn't available): plain `git log -- VTK/some_file` won't automatically walk
+into pre-fold commits, because the path was unprefixed (`some_file`) in the
+original history. Nothing is lost — `git log <fold-commit>^2 -- some_file`
+(or `git show <sha>`) reaches it fine — but casual `git log`/`git blame`
+on files inside `Paraview/`/`Qt6/`/`VTK/`/`Visit/` only shows history from
+each project's fold-in commit forward unless you know to look one parent
+deeper.
+
+**Rename:** the old submodule-based repo was renamed
+`TaccVisBuildSystem` → `TaccVisBuildSystem.old` (kept as-is, including its
+`build/`/`sources/` state); a fresh, severed clone (built and verified in a
+scratch location named `NBS`) was renamed to take over the
+`TaccVisBuildSystem` name. `/work` and `/work2` are confirmed the same
+underlying filesystem (same device+inode), so paths under either prefix are
+interchangeable.
+
+**Not yet done:** decide whether TPBS/TVBS/`TaccQt6BuildSystem`/
+`TaccVtkBuildSystem` should be archived/removed, or left alone indefinitely
+(open question: does anything outside this project depend on them
+independently?).
+
+## VTK build system — working end-to-end on vista (2026-07-07)
+
+Full history and per-fix reasoning is in `VTK/NOTES.md` — this is just the
+summary. VTK went from "not implemented, tabled" to fully working (both
+`vtk` GUI and `vtk-osmesa` variants) on vista, the first system to complete
+both. Chain of fixes, in the order they were actually hit:
+
+1. **Promoted Qt6** for the GUI variant, matching Paraview's own pattern
+   (`QT6DIR` pointing at `Qt6/build/$SYSTEM/qt6`).
+2. **JPEG**: `VTK_MODULE_USE_EXTERNAL_VTK_jpeg=ON` hit an unresolved CMake
+   Generate-time error ("IMPORTED_LOCATION not set for imported target
+   JPEG::JPEG configuration Release") on vista specifically, surviving two
+   different hinting attempts including after a fully clean rebuild. Gave up
+   forcing it external there — vendored instead
+   (`VTK_MODULE_USE_EXTERNAL_VTK_jpeg=OFF`), same as ~25 other libraries VTK
+   already vendors.
+3. **HDF5/netCDF**: a real link failure — `ld: cannot find -lhdf5_hl-shared`
+   /`-lhdf5-shared` — caused by netCDF's CMake package listing HDF5's
+   un-namespaced target names, which VTK's own build never actually creates.
+   Fixed with compatibility symlinks (`vista/setup_deps.sh`) plus an explicit
+   `-L` search path (`vtk.bld`/`vtko.bld`), no CMake-internals surgery
+   needed.
+4. **`lz4-libs`**: Rocky 9 splits `lz4` into three packages
+   (`lz4`/`lz4-libs`/`lz4-devel`) — the missing `lz4-libs` left `liblz4.so`
+   a dangling symlink on both vista and stampede3 (confirmed directly
+   against the actual Rocky 9 repo listing, not guessed). Fixed in both
+   systems' `setup_deps.sh`.
+5. **`VTK_USE_MPI`**: `vtk-osmesa`'s `VTK_GROUP_ENABLE_MPI=YES` needs
+   `VTK_USE_MPI=ON` too (`VTK::ParallelMPI4Py` depends on `VTK::mpi`) — a
+   template-wide gap, fixed in all four systems' `vtko.bld`.
+6. **`swr` module** doesn't exist on vista (aarch64 — it's x86_64-only);
+   substituted VisIt's own private Mesa 17.3.9 build's `libOSMesa.so` at
+   runtime instead (wired into `set.env`, not the build itself, since it's
+   only needed by whoever runs the finished binaries).
+
+`VTK/test_sphere.py` — a minimal vtkpython smoke test (render a sphere, save
+a PNG, forces off-screen rendering so it works with either variant) — is
+committed for verifying any future build actually works end-to-end.
+
+**In progress right now:** a from-scratch build (`bash build.sh 2>&1 | tee
+tvbs.out`, i.e. qt6 → paraview → visit → vtk in order, each running its own
+`setup_deps.sh` first) was kicked off on stampede3 from the new,
+severed `TaccVisBuildSystem`, to validate the whole repo builds cleanly with
+nothing pre-populated. Check `tvbs.out` for how that went — `build.sh all`
+doesn't stop on a per-app failure, it just marks that app failed (`RC=1`)
+and continues to the next, so a finished run isn't automatically a
+successful one.
+
+---
+
+## Pre-severing material (historical — describes the old submodule architecture)
 
 ## Big picture decisions made this session
 
