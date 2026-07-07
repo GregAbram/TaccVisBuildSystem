@@ -1,0 +1,112 @@
+#!/bin/bash
+# vtko.bld — standalone VTK 9.5.0 (headless/OSMesa + MPI variant, no Qt) for Vista
+# Usage: bash vtko.bld 2>&1 | tee bld.out
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SYSTEM=vista
+TREE="$(realpath "$(cd "$HERE/../.." && pwd)")"   # TaccVisBuildSystem/VTK/ (symlinks resolved)
+SOURCES="$TREE/sources"
+BUILD="$TREE/build/$SYSTEM"
+VTK_SRC="$SOURCES/VTK"
+
+PARAVIEW_DIR="$(realpath "$HERE/../../../Paraview")"
+source "$PARAVIEW_DIR/$SYSTEM/$SYSTEM.env"
+[[ "${BASH_SOURCE[0]}" == "${0}" ]] && set -euo pipefail
+
+# phdf5 (parallel)/pnetcdf/eigen are TACC modules here, not vendored — see
+# ../NOTES.md. pnetcdf/1.14.1 is vista's own pin — no version is common to all
+# four systems (stampede3 only has 1.14.0); see NOTES.md's caveat.
+module load phdf5/1.14.6 pnetcdf/1.14.1 netcdf/4.9.2 eigen/3.4.0
+# libOSMesa.so is dlopen'd by VTK at runtime, not linked at build time — see
+# frontera/vtk-osmesa/vtko.bld's comment for why, so nothing here is needed
+# for THIS build to succeed. Confirmed present on Frontera (swr/19.0.6,
+# 20.0.5, 21.2.5); confirmed ABSENT on vista — aarch64, and swr/OpenSWR is
+# x86_64-only, so no `module load swr` here (it would hard-fail under
+# set -euo pipefail before even reaching cmake).
+#
+# Runtime substitute for whoever runs the installed osmesa-variant binaries
+# on vista: VisIt's own private Mesa 17.3.9 (llvmpipe/LLVM 6.0.1 backend)
+# already builds a real libOSMesa.so for this system —
+# Visit/build/vista/third_party/mesagl/17.3.9/linux-aarch64_gcc-13.2/lib/ —
+# no need to vendor a fourth private Mesa copy. Put that dir (plus its LLVM
+# sibling, .../third_party/llvm/6.0.1/linux-aarch64_gcc-13.2/lib, since
+# libOSMesa.so links against LLVM) on LD_LIBRARY_PATH at run time.
+
+[[ -f "$VTK_SRC/CMakeLists.txt" ]] || {
+    echo "[vtko.bld] ERROR: $VTK_SRC not populated — run setup_deps.sh first"
+    exit 1
+}
+
+# VTK's own extraction — lz4 AND libjpeg-turbo-devel on vista (see
+# ../vista/setup_deps.sh).
+VTK_DEPSDIR="$SOURCES/$SYSTEM/deps/usr"
+
+BLDDIR="$BUILD/vtk-osmesa/vtk-build"
+VTKDIR="$BUILD/vtk-osmesa-install"
+
+export PKG_CONFIG_PATH="$VTK_DEPSDIR/lib64/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+export LD_LIBRARY_PATH="$VTK_DEPSDIR/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+mkdir -p "$BLDDIR"
+cd "$BLDDIR"
+
+echo "CMAKE VERSION: $(cmake --version | head -1)"
+# CMake's FindLZ4.cmake/FindJPEG.cmake both do plain find_path/find_library
+# with no pkg-config fallback and no default search of our custom extraction
+# dir — so PKG_CONFIG_PATH/LD_LIBRARY_PATH above are invisible to them. Hit
+# this directly for LZ4 on stampede3 2026-07-06 (same VTK_MODULE_USE_EXTERNAL_
+# VTK_lz4=ON flag here).
+#
+# JPEG: gave up trying to force this one external on vista (2026-07-07, see
+# ../vtk/vtk.bld for the full history). Every hinting variant of CMake's
+# FindJPEG.cmake hit the same Generate-time error — "IMPORTED_LOCATION not
+# set for imported target JPEG::JPEG configuration Release" — including
+# after a fully clean rebuild. Not worth fighting further:
+# VTK_MODULE_USE_EXTERNAL_VTK_jpeg is OFF here, so VTK vendors its own
+# libjpeg like ~25 other libraries already do (see NOTES.md). LZ4 stays
+# external since that one works fine.
+# VTK_GROUP_ENABLE_MPI=YES enables VTK::ParallelMPI4Py, which itself requires
+# VTK::mpi — but that module is gated on VTK_USE_MPI specifically, which
+# defaults off. Without it, Configure fails outright: "The
+# VTK::ParallelMPI4Py module ... requires the disabled module VTK::mpi
+# (disabled via VTK_USE_MPI)." Confirmed via an actual vista build
+# (2026-07-07) once it got past the GUI variant's own issues; same missing
+# flag existed in all four systems' vtko.bld (template-wide gap, not
+# vista-specific) so fixed everywhere.
+cmake "$VTK_SRC" \
+  -G"Unix Makefiles" \
+  -DCMAKE_INSTALL_PREFIX="$VTKDIR" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=gcc \
+  -DCMAKE_CXX_COMPILER=g++ \
+  -DCMAKE_C_FLAGS="-fno-stack-protector" \
+  -DCMAKE_CXX_FLAGS="-fno-stack-protector" \
+  -DCMAKE_EXE_LINKER_FLAGS="-lssp -no-pie -L$VTK_DEPSDIR/lib64" \
+  -DCMAKE_SHARED_LINKER_FLAGS="-lssp -L$VTK_DEPSDIR/lib64" \
+  -DCMAKE_MODULE_LINKER_FLAGS="-lssp -L$VTK_DEPSDIR/lib64" \
+  -DVTK_USE_X=OFF \
+  -DVTK_USE_WAYLAND=OFF \
+  -DVTK_DEFAULT_RENDER_WINDOW_HEADLESS=ON \
+  -DVTK_GROUP_ENABLE_Qt=NO \
+  -DVTK_GROUP_ENABLE_MPI=YES \
+  -DVTK_USE_MPI=ON \
+  -DVTK_WRAP_PYTHON=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_hdf5=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_netcdf=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_eigen=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_zlib=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_png=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_jpeg=OFF \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_tiff=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_expat=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_sqlite=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_freetype=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_lz4=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_lzma=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_libxml2=ON \
+  -DCMAKE_PREFIX_PATH="$VTK_DEPSDIR" \
+  -DLZ4_LIBRARY="$VTK_DEPSDIR/lib64/liblz4.so" \
+  -DLZ4_INCLUDE_DIR="$VTK_DEPSDIR/include" \
+  2>&1 | tee cfg.out
+
+make -j10 install 2>&1 | tee mk.out

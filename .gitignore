@@ -1,0 +1,19 @@
+# Build artifacts — created at runtime, never committed
+build/
+
+# Downloaded sources — large, reproducible via setup_deps.sh
+sources/
+
+# Log files that may land outside build/
+*.log
+*.out
+
+# Python bytecode / test_sphere.py output
+__pycache__/
+*.pyc
+sphere.png
+
+# macOS metadata
+.DS_Store
+.fuse_hidden*
+._*

@@ -1,29 +1,23 @@
 # TaccVtkBuildTree — Planning Notes
 
-**Status: placeholder only.** No build scripts exist yet. This directory holds the
-per-system skeleton (`frontera/`, `ls6/`, `stampede3/`, `vista/`) reserved for a future
-build system for standalone VTK on TACC systems, mirroring the conventions of
+**Status: build scripts exist for all four systems (2026-07-06).** `{system}/setup_deps.sh`,
+`{system}/vtk/vtk.bld` (GUI variant), and `{system}/vtk-osmesa/vtko.bld` (headless/MPI
+variant) are all in place, plus a `build.sh` dispatcher, mirroring the conventions of
 [TaccParaviewBuildSystem](../PV-superbuild/TaccParaviewBuildSystem) (TPBS) and
-[TaccVisitBuildSystem](../VISIT/TaccVisitBuildSystem) (TVBS). Deliberately not started
-yet — see "Why this is tabled" below.
+[TaccVisitBuildSystem](../VISIT/TaccVisitBuildSystem) (TVBS). Not yet actually run/tested
+end-to-end on any system — see "Open items" at the bottom.
 
 ---
 
-## Why this is tabled
+## Qt dependency — resolved, no longer "tabled"
 
-Both a standalone VTK build and VisIt's Frontera build (see TVBS's
-`RPM-PACKAGING-NOTES.md`) currently have, or would have, a Qt dependency that points at
-**TPBS's own private Qt6 build** (`TaccParaviewBuildSystem/build/frontera/qt6`) rather
-than a proper system module — that's the `EXTERNAL_QT_DIR` pattern VisIt's
-`frontera/visit.bld` already uses, and building VTK against the same private tree would
-introduce a third project depending on it.
-
-The plan is to get a proper, admin-managed `qt6` TACC module prepared and installed
-instead. Once that exists, both VisIt-on-Frontera and a new VTK build should point at
-`module load qt6` directly rather than at anyone's private build tree. Starting either
-effort now would mean building on a foundation known to be temporary, and paying for
-an HPC-scale rebuild a second time once the module lands. **Decision: wait for the
-`qt6` module, then build straightforwardly against it.**
+This used to wait on a proper, admin-managed `qt6` TACC module (see git history for the
+original reasoning) rather than depend on anyone's private Qt6 build. That's superseded:
+Paraview and Visit both already point at the **promoted `Qt6/` submodule** in this same
+`TaccVisBuildSystem` checkout instead of an admin module or a private per-project build
+(see `Qt6/README.md`), and VTK's own `vtk.bld` (GUI variant) now does exactly the same —
+`QT6DIR="$(realpath "$HERE/../../../Qt6")/build/$SYSTEM/qt6"`. No third private copy, no
+more waiting on an admin module that was never guaranteed to land.
 
 ---
 
@@ -46,44 +40,260 @@ pattern for every `ThirdParty/` module.
 
 ## Planned dependency strategy
 
-**From existing TACC modules (no build needed):**
-- `hdf5`, `netcdf`, `pnetcdf` — standard HPC infrastructure, already available
+**Checked on all four systems (2026-07-06)** via `survey-deps.sh`, which sources each
+system's `Paraview/{system}/{system}.env` first so `module avail` reflects the actual
+build compiler/MPI stack, not every toolchain ever built on the machine — a bare
+`module spider hdf5` on Frontera lists 9 versions, but only 5 are loadable once
+gcc/13.2.0+impi/21.9.0 (the real build stack) is loaded; the rest need a different
+compiler entirely. (The script also caught its own bug during testing: naive substring
+greps mislabeled versions because `pnetcdf/1.13.0` contains `netcdf/1.13.0` as a literal
+substring, same for `phdf5`/`hdf5` — fixed by matching the exact `name/version` field.)
+
+**Bottom line: nothing needs a from-source build outside VTK itself.** Every gap is
+covered by either a TACC module or a small `rpm2cpio` extraction (see below) — no
+system needs a manually-built third-party library.
+
+**From existing TACC modules (loadable on all four systems, though not always the same
+version string — see caveat below):**
+- `hdf5`/`phdf5` (serial/parallel), `netcdf`/`pnetcdf` — standard HPC infrastructure
+- `eigen` — no `eigen3-devel` RPM anywhere, so always use the module
+- `proj` — common version `9.3.1` works on all four
+- `gdal` — **optional**, only matters if `VTK::IOGDAL` gets enabled. **Plan change from
+  the original version of this doc:** `libproj`/`gdal` were previously bucketed as "stay
+  vendored" below — real modules exist on all four systems, prefer them instead.
+- `boost` — **optional**, only if a specific reader/filter needs it. Common version
+  `1.86.0` works on all four.
 - MPI — site-provided (`impi`/`openmpi` depending on system), same as `pvserver`
-- Python — system/module Python + numpy, for `VTK_WRAP_PYTHON`
 - Qt — **once the `qt6` module exists** (see above); not started until then
 
-**Commodity libs — candidates for system, same category as TPBS's XCB RPM extraction:**
-`zlib`, `png`, `jpeg`, `tiff`, `expat`, `sqlite`, `freetype`, `lz4`, `lzma`,
-`jsoncpp`, `libxml2`, `eigen`. May need the same `rpm2cpio` treatment TPBS already
-does for XCB if a given system's base image lacks the `-devel` package or has too old
-a version — check per-system when this gets picked up.
+**Caveat — no single version works everywhere for `netcdf`/`pnetcdf`/`gdal`:**
+`netcdf/4.9.2` is common to all four, but `pnetcdf` is 1.14.1-only on ls6 and
+1.14.0-only on stampede3 — no version is loadable on all four simultaneously. `gdal`
+similarly has no version in common between vista (3.11.3 only) and Frontera/stampede3
+(no 3.11.3 there). Not a blocker — each system's own env/setup script just needs to pin
+its own locally-available version rather than one repo-wide constant.
+
+**Python — Frontera is a real problem, the other three are fine:**
+- **ls6 / stampede3:** clean. Their own env files load `python/3.12.11`
+  (numpy 2.4.1), which resolves correctly.
+- **vista:** works, but isn't module-based — falls through to system `/usr/bin/python3`
+  (3.9.25, numpy 1.23.5). Fine, just not module-controlled. (A `python3_mpi/3.11.8`
+  module also exists if an MPI-aware Python is ever needed.)
+- **Frontera:** genuinely broken. `python3` only exists as a module under `gcc/9.1.0` or
+  `intel/19.x` — **never under `gcc/13.2.0`**, the toolchain this whole repo actually
+  builds with. Worse, `python3` still resolves on Frontera's `PATH` under the real build
+  stack — to `/opt/apps/intel19/python3/3.7.0/bin/python3`, a broken leftover
+  (`error while loading shared libraries: libpython3.7m.so.1.0`). Confirmed working
+  fallback: plain `/usr/bin/python3` (RHEL7 stock 3.6.8, numpy 1.12.1) runs cleanly.
+  **This isn't Python-wrapping-specific either:** the ParaView superbuild's own
+  `python3` project is hardcoded `MUST_USE_SYSTEM` (`superbuild/projects/python3.cmake`
+  — it never vendors Python, only ever does `find_package(Python3 ... REQUIRED)`), so
+  Frontera's ParaView build was exposed to this exact same broken-interpreter pickup.
+  **Fixed 2026-07-06:** `Paraview/frontera/paraview/pv.bld` and
+  `paraview-osmesa/pvo.bld` now both pass `-DPython3_EXECUTABLE=/usr/bin/python3`
+  explicitly. VTK's own Frontera build should do the same rather than relying on
+  `PATH` resolution.
+
+**Commodity libs — system RPM `-devel` packages:**
+
+| Package | Frontera | ls6 | stampede3 | vista |
+|---|---|---|---|---|
+| `zlib`/`libpng`/`libtiff`/`expat`/`sqlite`/`freetype`/`xz`/`libxml2` | ✓ | ✓ | ✓ | ✓ |
+| `libjpeg-turbo` | ✓ | ✓ | ✓ | **devel missing** |
+| `lz4` | ✓ | **missing entirely** | **missing entirely** | **missing entirely** |
+
+`rpm2cpio` extraction needed:
+- **`lz4`/`lz4-devel`** — ls6, stampede3, vista (all three Rocky systems lack it
+  completely; Frontera's RHEL7 has it natively). Done in each system's
+  `setup_deps.sh` (see below).
+- **`libjpeg-turbo-devel`** — vista only (aarch64); ls6/stampede3 (also Rocky) have it
+  fine, so this is vista-specific, not a Rocky-wide gap. Also done in vista's
+  `setup_deps.sh`.
+
+Repo layout differs by OS version even within "Rocky x86_64": on Rocky 8 (ls6), both
+`lz4` and `lz4-devel` are in BaseOS; on Rocky 9 (stampede3, vista), `lz4` stayed in
+BaseOS but `lz4-devel` moved to AppStream. Confirmed via direct mirror-listing probes,
+not assumed.
+
+**OS version discrepancy worth flagging separately:** `Paraview/README.md` and
+`DEBUG-BOOTSTRAP.md` document Stampede3 as Rocky 8, and
+`Paraview/stampede3/setup_deps.sh` fetches its XCB RPMs from Rocky 8 repos accordingly.
+But the actual installed RPM versions this survey found on stampede3 are all `el9_*`
+(e.g. `libxml2-2.9.13-14.el9_7`) — stampede3 is actually running Rocky 9 now. VTK's own
+`stampede3/setup_deps.sh` (below) correctly uses Rocky 9 repos to match the real system;
+Paraview's existing script was not touched — separate issue, not resolved here.
+
+**Gap on all four — no module, no RPM anywhere:**
+- `jsoncpp` — stays VTK-vendored; too small to justify `rpm2cpio` machinery for one
+  library.
 
 **Stay VTK-vendored — vis-domain-specific, no system/EPEL package will exist:**
-`cgns`, `exodusII`, `ioss`, `xdmf2`, `xdmf3`, `fides`, `h5part`, `libproj`,
+`cgns`, `exodusII`, `ioss`, `xdmf2`, `xdmf3`, `fides`, `h5part`,
 `libharu`, `gl2ps`, `verdict`, `vpic`, `vtkm`, `viskores`, `kissfft`, `pegtl`, `scn`,
 `token`, `exprtk`, `cli11`, `diy2`, `loguru`, `mpi4py`, `nlohmannjson`, `fast_float`,
 `doubleconversion`, `pugixml`, `glad`, `ogg`, `theora`.
 
-## Build variants
+## Per-system survey — done; `setup_deps.sh` exists for all four systems
 
-Mirror TPBS's split exactly:
-- **GUI variant** — `VTK_USE_X` (GLX/X11) + Qt (`GUISupport/Qt`, once available),
-  interactive rendering.
-- **OSMesa variant** — `VTK_OPENGL_HAS_OSMESA=ON`, headless, MPI, no Qt/GUI —
-  same shape as `paraview-osmesa`.
+`survey-deps.sh` (same directory) has now been run on all four systems; findings are
+folded into the buckets above. `ls6/setup_deps.sh`, `stampede3/setup_deps.sh`, and
+`vista/setup_deps.sh` extract exactly the `lz4`/`libjpeg-turbo-devel` gaps found above
+(and nothing else — no XCB extraction needed here, since that's already handled by the
+Qt6/Paraview projects) and clone the shared VTK source. `frontera/setup_deps.sh` needs
+no RPM work at all — everything it needs is already present as a module or system RPM —
+but still clones the shared VTK source the same way.
 
-Open question, not decided: whether a VTK-alone OSMesa build should build its own
-Mesa/OSMesa or reuse one already built elsewhere (TVBS's `visit.bld --mesagl` already
-builds Mesa 17.3.9) rather than building a third copy across three sibling projects.
-Worth resolving before writing `setup_deps.sh`, not urgent now.
+## Build variants — implemented in `{system}/vtk/vtk.bld` and `vtk-osmesa/vtko.bld`
 
-## When this gets picked back up
+- **GUI variant** (`vtk.bld`) — `VTK_USE_X=ON`, `VTK_GROUP_ENABLE_Qt=YES` +
+  `VTK_MODULE_ENABLE_VTK_GUISupportQt=YES` against the promoted Qt6, no MPI
+  (`VTK_GROUP_ENABLE_MPI=NO`, matching ParaView's own GUI-variant convention).
+- **OSMesa/MPI variant** (`vtko.bld`) — `VTK_USE_X=OFF`,
+  `VTK_DEFAULT_RENDER_WINDOW_HEADLESS=ON`, `VTK_GROUP_ENABLE_MPI=YES`, no Qt.
 
-1. Confirm the `qt6` module exists and is loadable (`module load qt6`,
-   `$TACC_QT6_DIR` or equivalent set).
-2. Re-point `TaccVisitBuildSystem/frontera/visit.bld`'s `EXTERNAL_QT_DIR` at the
-   module instead of TPBS's private build tree; drop the `bv_qt.sh` patches if the
-   module makes them unnecessary, or confirm they're still needed.
-3. Start this build system for real: `setup_deps.sh` per system (RPM extraction for
-   whichever commodity libs need it), then GUI/OSMesa `.bld` scripts per system,
-   following the same structural conventions as TPBS/TVBS.
+**The Mesa/OSMesa open question from the original version of this doc is resolved, and
+differently than expected:** checked VTK 9.5.0's actual source
+(`Rendering/OpenGL2/CMakeLists.txt`) — **`VTK_OPENGL_HAS_OSMESA` isn't a real CMake
+option in this VTK version at all.** It only appears as a stale leftover flag inside
+ParaView's own `pvo.bld` (via `PARAVIEW_EXTRA_CMAKE_ARGUMENTS`), which is presumably
+either a no-op there too or a holdover from an older VTK/ParaView convention — not
+verified, not touched. What actually happens: `vtkOSOpenGLRenderWindow` (VTK's
+offscreen render window) becomes the default `vtkRenderWindow` factory override purely
+from `VTK_DEFAULT_RENDER_WINDOW_HEADLESS=ON` + `VTK_USE_X=OFF`, and it resolves
+`libOSMesa.so` via `vtkDynamicLoader` (`dlopen`) **at runtime**, not at compile time —
+no `find_package(OSMesa)` anywhere in the CMake, no OSMesa headers/libs needed to build
+VTK itself. So there's no "build our own Mesa a third time" question to resolve for the
+*build* step. The only real question is what provides `libOSMesa.so` for anyone
+*running* the installed OSMesa-variant binaries — `vtko.bld` currently does
+`module load swr` (OpenSWR software rasterizer, confirmed present and loadable under
+Frontera's actual build stack: `swr/19.0.6`, `20.0.5`, `21.2.5`) rather than depending
+on TVBS's private Mesa 17.3.9 (`visit.bld --mesagl`) or vendoring a build of our own.
+**Not yet confirmed whether `swr` exists on ls6/stampede3/vista** — flagged inline in
+each system's `vtko.bld`. Vista in particular is aarch64 and `swr`/OpenSWR is an
+x86_64 SIMD-oriented project, so it may need a different runtime OSMesa source there
+(system Mesa's llvmpipe, most likely) — check `module spider swr` on vista before
+relying on this.
+
+**VTK version:** `v9.5.0`, matching what VisIt already builds successfully on these
+same four systems (proven track record) rather than picking an untested newer release.
+
+**Module version pins used in the `.bld` scripts:** `hdf5`/`phdf5` → `1.14.6` (common to
+all four), `netcdf` → `4.9.2` (common to all four), `eigen` → `3.4.0` (common to all
+four), `pnetcdf` → per-system (`1.14.1` on frontera/ls6/vista, `1.14.0` on stampede3 —
+see the "Caveat" above; no version is common to all four). `proj`/`gdal`/`boost` are not
+enabled by default (all optional — see the module-availability table above); add
+`-DVTK_MODULE_USE_EXTERNAL_VTK_libproj=ON` etc. if a specific downstream need for
+`VTK::IOGDAL` or Boost-dependent readers comes up later.
+
+## Open items — not yet run/tested
+
+**Vista is the first system with both VTK variants fully built (2026-07-07)**
+— `vtk` (GUI) completed at 15:04, `vtk-osmesa` at 16:14, after working
+through the JPEG (item 1), HDF5/netCDF (item 2), `lz4-libs` (item 3), and
+`VTK_USE_MPI` (item 4) issues below. ls6/stampede3/frontera haven't been
+re-run against these fixes yet.
+
+1. **First real test build (stampede3, 2026-07-06) found a real gap, now fixed:**
+   `VTK_MODULE_USE_EXTERNAL_VTK_lz4=ON` failed configure —
+   `Could NOT find LZ4 (missing: LZ4_LIBRARY LZ4_INCLUDE_DIR)`. Root cause: VTK's
+   own `CMake/FindLZ4.cmake` (and CMake's bundled `FindJPEG.cmake`) do a plain
+   `find_path`/`find_library` with **no pkg-config fallback and no default search
+   of a custom prefix** — so the `PKG_CONFIG_PATH`/`LD_LIBRARY_PATH` entries every
+   `.bld` sets for `VTK_DEPSDIR` are invisible to them. Fixed in `ls6`/`stampede3`/
+   `vista`'s `vtk.bld` and `vtk-osmesa/vtko.bld` (the only three with any
+   `VTK_DEPSDIR` extraction) by adding `-DCMAKE_PREFIX_PATH="$VTK_DEPSDIR"` as a
+   general safety net plus explicit `-DLZ4_LIBRARY`/`-DLZ4_INCLUDE_DIR` (all three)
+   and `-DJPEG_LIBRARY`/`-DJPEG_INCLUDE_DIR` (vista only, for its extracted
+   `libjpeg-turbo-devel`). **Tested end-to-end on an actual vista build
+   (2026-07-07) and hit a second, different JPEG failure**: configure succeeded
+   but Generate failed — `IMPORTED_LOCATION not set for imported target
+   JPEG::JPEG configuration Release`. Tried two hinting variants (plain
+   `-DJPEG_LIBRARY`, then config-qualified `-DJPEG_LIBRARY_RELEASE`/`_DEBUG`
+   only, per `select_library_configurations()`'s documented convention) —
+   **both hit the identical error, including after a fully clean rebuild**
+   (ruling out stale cache). Root cause in VTK's own module wrapping vs. this
+   CMake version's `FindJPEG.cmake` was never conclusively identified (no
+   local access to the actual cmake 3.31.5 `FindJPEG.cmake` source to verify
+   either theory against). **Resolved by giving up on external JPEG for
+   vista**: `VTK_MODULE_USE_EXTERNAL_VTK_jpeg=OFF` in both `vista/vtk/vtk.bld`
+   and `vista/vtk-osmesa/vtko.bld` — VTK vendors its own libjpeg there, same
+   as ~25 other libraries already do (see the vendored-libs list above). LZ4
+   stays external (confirmed working, never hit this issue — its Find module
+   doesn't use `select_library_configurations`). If other custom-extracted
+   deps hit the same "Could NOT find X" shape, try the same
+   `-DX_LIBRARY=`/`-DX_INCLUDE_DIR=` hint first, but don't sink more than one
+   or two attempts into it before just vendoring — not every external dep is
+   worth the fight. **Correction: "LZ4 stays external (confirmed working)"
+   below turned out to be wrong** — see item 3, `liblz4.so` was actually a
+   dangling symlink the whole time; it just hadn't been exercised by an
+   actual link step yet when that claim was written.
+2. **HDF5/netCDF link failure on an actual vista build (2026-07-07), past the
+   JPEG fix above:** got through Configure/Generate and well into compiling
+   (`CommonCore` built fine), then failed linking the vendored `exodusII`
+   module — `ld: cannot find -lhdf5_hl-shared` / `-lhdf5-shared`. The real
+   HDF5 libraries were already linking fine by full absolute path right next
+   to these flags (`/home1/apps/gcc14/hdf5/1.14.6/lib/libhdf5.so.310.5.1`,
+   `libhdf5_hl.so.310.0.6`) — these two extra flags are redundant. Root
+   cause: netCDF's own CMake package lists HDF5's un-namespaced target names
+   (`hdf5-shared`/`hdf5_hl-shared` — HDF5's own CMake package's convention)
+   in its `INTERFACE_LINK_LIBRARIES`, but VTK never creates a target by that
+   exact name in its own build (it finds HDF5 through a different path), so
+   CMake passes the name through as a literal, unresolvable `-l` flag. Fixed
+   without touching VTK/netCDF CMake internals: symlinked
+   `libhdf5-shared.so`/`libhdf5_hl-shared.so` onto the real files inside
+   `VTK/sources/vista/deps/usr/lib64/` (done in `vista/setup_deps.sh`, so a
+   fresh checkout reproduces it) and added `-L$VTK_DEPSDIR/lib64` to
+   `CMAKE_EXE_LINKER_FLAGS`/`CMAKE_SHARED_LINKER_FLAGS`/
+   `CMAKE_MODULE_LINKER_FLAGS` in both `vista/vtk/vtk.bld` and
+   `vista/vtk-osmesa/vtko.bld` so the linker actually searches that
+   directory. Pinned to hdf5/1.14.6's exact installed filenames. **Confirmed
+   working** — the next vista build attempt got past this point cleanly. Not
+   checked whether ls6/stampede3/frontera hit the same netCDF/HDF5
+   target-naming issue (their builds haven't gotten this far yet).
+3. **`liblz4.so` was a dangling symlink on both vista and stampede3 (Rocky 9),
+   discovered on a vista build past the HDF5 fix above (2026-07-07):**
+   `make: *** No rule to make target '.../liblz4.so', needed by
+   libvtkIOCore-9.5.so'`. Root cause, confirmed directly against the actual
+   Rocky 9 BaseOS repo listing (not guessed): Rocky 9 splits `lz4` into
+   **three** packages — `lz4` (CLI tools), `lz4-devel` (headers + the
+   `liblz4.so → liblz4.so.1` dev symlink), and a separate `lz4-libs`
+   (the actual `liblz4.so.1` payload) — `lz4-libs` was never fetched, so the
+   symlink pointed nowhere on both Rocky 9 systems. (ls6 is Rocky 8, where
+   `lz4` doesn't split this way — not affected.) Fixed by adding
+   `fetch_pkg "$BASEOS" l lz4-libs` to both `vista/setup_deps.sh` and
+   `stampede3/setup_deps.sh`. Couldn't extract it directly from this session
+   to verify immediately — frontera's own `rpm2cpio`/`cpio` can't unpack
+   these Rocky 9 zstd-payload RPMs at all (confirmed: even the
+   already-known-good `lz4-devel` RPM fails the same way from here), so
+   fetching/extracting has to happen on the actual target system via
+   `setup_deps.sh`. **Confirmed fixed** on vista — a subsequent build
+   completed the GUI variant successfully.
+4. **`vtk-osmesa` fails Configure on all four systems (template-wide gap, not
+   vista-specific) — confirmed via an actual vista build (2026-07-07) once it
+   got past the GUI variant's own issues:** `VTK_GROUP_ENABLE_MPI=YES`
+   enables `VTK::ParallelMPI4Py`, which itself requires `VTK::mpi` — but that
+   module is gated on `VTK_USE_MPI`, which defaults off and was never set.
+   CMake Error: "The VTK::ParallelMPI4Py module ... requires the disabled
+   module VTK::mpi (disabled via VTK_USE_MPI)." Fixed by adding
+   `-DVTK_USE_MPI=ON` next to `-DVTK_GROUP_ENABLE_MPI=YES` in all four
+   systems' `vtk-osmesa/vtko.bld`. **Confirmed fixed** — vista's
+   `vtk-osmesa` build completed successfully (2026-07-07 16:14). Not yet
+   re-verified on ls6/stampede3/frontera.
+5. **`swr` module availability on ls6/vista** — confirmed on Frontera; **now also
+   confirmed working on stampede3** (used successfully partway through the same
+   2026-07-06 test build before hitting the LZ4 error above). **Confirmed absent on
+   vista** (aarch64 — swr/OpenSWR is x86_64-only, as expected). Fixed:
+   `vista/vtk-osmesa/vtko.bld` no longer does `module load swr` (would have hard-failed
+   under `set -euo pipefail`); the runtime substitute for vista is VisIt's own private
+   Mesa 17.3.9 llvmpipe build, which already produces a real `libOSMesa.so` at
+   `Visit/build/vista/third_party/mesagl/17.3.9/linux-aarch64_gcc-13.2/lib/` (needs its
+   LLVM 6.0.1 sibling dir on `LD_LIBRARY_PATH` too). Still unconfirmed on ls6.
+6. **Frontera's promoted Qt6 build status should be re-checked** — as of the
+   2026-07-06 pass, Qt6 shows built and ready (`Qt6Config.cmake` present) on all
+   four systems, including Frontera, which earlier only had `qt6-build/` (in
+   progress). If `vtk.bld`'s GUI variant still hits "promoted Qt6 not found" there,
+   build it first via `cd Qt6 && bash build.sh`.
+7. Frontera's Python pin (`-DPython3_EXECUTABLE=/usr/bin/python3`) is applied in both
+   `vtk.bld` and `vtko.bld` there, matching the fix already applied to
+   `Paraview/frontera/{paraview,paraview-osmesa}/*.bld`. Not yet exercised by an
+   actual Frontera VTK build (all testing so far has been on stampede3).
