@@ -43,7 +43,11 @@ status_visit() {
 status_vtk() {
     echo ""
     echo "== VTK =="
-    echo "  not implemented yet — see VTK/NOTES.md"
+    if [[ -f "$HERE/VTK/status.sh" ]]; then
+        (cd "$HERE/VTK" && bash status.sh)
+    else
+        echo "  ERROR: VTK/status.sh not found"
+    fi
 }
 
 case "$APP" in

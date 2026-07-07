@@ -139,3 +139,45 @@ its install tree. This is complete as of commit `4574b0f` at the
 If resuming in a new session: this specific task is done — check
 `git log`/`git submodule status` at the `TaccVisBuildSystem` root to
 confirm, then move on to whatever's next.
+
+## VisIt → promoted Qt6 (stampede3) — done, confirmed working end-to-end (2026-07-07)
+
+VisIt's own private `build_visit`-built Qt 6.4.2 turned out unreliable: its
+"already installed" checks (`bv_qt.sh`/`check_if_installed`) are bare
+directory-existence tests, and on stampede3 the real qtbase content ended up
+missing between runs while the checks kept reporting "already installed" —
+symptom was a fully-"successful" VisIt build silently missing `libqxcb.so`
+(no xcb platform plugin, VisIt can't run under X11). Same root-cause class of
+bug also hit Vista (there, the pre-existing CPack `xcbglintegrations`
+placeholder workaround fooled the check before Qt was ever really built).
+
+**Fix (stampede3, `Visit/stampede3/visit.bld`):** symlink
+`third_party/qt/6.4.2/linux-x86_64_gcc-13.2` → the promoted, already-working
+`Qt6/build/stampede3/qt6` (6.8.3, has `libqxcb.so`) instead of letting
+`build_visit` build its own. `bv_qt_build`'s checks see a complete install
+and skip building Qt entirely; VTK/VisIt configure straight against it. Only
+touches this one submodule copy — not TVBS.
+
+**Second issue found once `libqxcb.so` genuinely existed:** `ldd` showed it
+couldn't load — `libxcb-cursor.so`/`libxcb-icccm.so`/`libxcb-image.so`/
+`libxcb-keysyms.so`/`libxcb-render-util.so` all "not found". These are
+AppStream/EPEL-only packages (not stock OS), fetched by Qt6's own
+`setup_deps.sh` just to *build* Qt6's xcb plugin, but never bundled into the
+`qt6/` install tree — unlike ParaView, which bundles all runtime deps
+directly into its own install (`fixup_bundle`-style), VisIt's CPack
+packaging only copies a curated list of Qt plugin subdirs, and `bin/visit`'s
+launcher only ever adds `$visitdir/lib` to `LD_LIBRARY_PATH`. **Fix:**
+`set.env` now adds `Qt6/sources/$SYSTEM/deps/usr/lib64` to
+`LD_LIBRARY_PATH` unconditionally (right next to where Qt6 itself gets
+added) — explicitly a stopgap per the user until these get installed as
+real system RPMs, at which point this block can just be deleted. Affects
+VisIt and VTK's GUI variant alike (both link straight against the promoted
+Qt6 without bundling), so it's not VisIt-specific.
+
+**Confirmed:** `source set.env visit && visit` now actually runs on
+stampede3.
+
+**Not yet done:** roll the same two fixes out to vista/frontera/ls6's
+`visit.bld` (only stampede3 and vista's `visit.bld` have been touched so
+far, and vista's still needs the same Qt6-symlink treatment stampede3 got —
+see the vista-specific notes above; frontera/ls6 untouched entirely).
