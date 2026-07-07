@@ -176,10 +176,49 @@ fi
 # ── Build ──────────────────────────────────────────────────────────────────────
 mkdir -p "$INSTALL" "$LOGDIR"
 
-# CPack unconditionally installs xcbglintegrations/ even when Qt didn't build it.
-# Pre-creating an empty dir prevents packaging failure.
-QT_PLUGINS="$BUILD/visit/third_party/qt/6.4.2/${PYTHON_BIN_ARCH}/plugins"
-mkdir -p "${QT_PLUGINS}/xcbglintegrations"
+# Use the promoted, verified-working Qt6 build (see TaccVisBuildSystem/Qt6/)
+# instead of letting build_visit build its own private Qt 6.4.2. build_visit's
+# own Qt module has proven unreliable here: its "already installed" checks
+# (bv_qt.sh / check_if_installed) are bare directory-existence tests, and on
+# this system the real qtbase content ended up missing between runs while the
+# checks kept reporting "already installed" — the actual symptom was a
+# fully-"successful" VisIt build silently missing libqxcb.so (no xcb platform
+# plugin, so VisIt fails to run under X11).
+#
+# VisIt only consumes Qt through a single CMake variable, VISIT_QT_DIR, which
+# bv_qt.sh always points at $BUILD/third_party/qt/<QT_VERSION>/$VISITARCH. By
+# symlinking that exact path at the promoted Qt6 install, bv_qt_build's own
+# checks (check_if_installed + modules/Tools.json + modules/Svg.json) see a
+# complete install and skip building Qt entirely — VTK/VisIt then configure
+# directly against the promoted, known-good Qt (confirmed 6.8.3, has
+# libqxcb.so, ParaView already builds its Qt Widgets GUI against this same
+# install). Version differs from the 6.4.2 build_visit expects, but nothing
+# else in this script depends on that version number.
+#
+# Fallback if this causes real incompatibilities during VisIt's own configure
+# or compile: build Qt 6.4.2 as its own standalone project (mirroring how
+# TaccQt6BuildSystem is structured) rather than relying on build_visit's
+# private, flaky Qt module — not implemented yet, only pursue if the promoted
+# Qt6 swap below doesn't work end-to-end.
+QT_ARCH_DIR="$BUILD/third_party/qt/6.4.2/${PYTHON_BIN_ARCH}"
+QT6_PROMOTED="$TREE/../Qt6/build/stampede3/qt6"
+[[ -f "$QT6_PROMOTED/modules/Tools.json" && -f "$QT6_PROMOTED/modules/Svg.json" ]] || {
+    echo "[visit.bld] ERROR: promoted Qt6 not found/incomplete at $QT6_PROMOTED"
+    echo "[visit.bld]        (expected modules/Tools.json and modules/Svg.json)"
+    echo "[visit.bld]        run 'bash build.sh qt6' at the TaccVisBuildSystem root first"
+    exit 1
+}
+if [[ -L "$QT_ARCH_DIR" ]]; then
+    echo "[visit.bld] $QT_ARCH_DIR already symlinked to promoted Qt6."
+else
+    if [[ -e "$QT_ARCH_DIR" ]]; then
+        echo "[visit.bld] Removing stale $QT_ARCH_DIR (private build_visit Qt build)"
+        rm -rf "$QT_ARCH_DIR"
+    fi
+    mkdir -p "$(dirname "$QT_ARCH_DIR")"
+    ln -s "$QT6_PROMOTED" "$QT_ARCH_DIR"
+    echo "[visit.bld] Symlinked $QT_ARCH_DIR -> $QT6_PROMOTED"
+fi
 
 BUILD_VISIT="$BUILD/src/src/tools/dev/scripts/build_visit"
 [[ -f "$BUILD_VISIT" ]] || { echo "[visit.bld] ERROR: build_visit not found at $BUILD_VISIT"; exit 1; }
