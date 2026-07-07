@@ -1,0 +1,78 @@
+#!/bin/bash
+# pv.bld — ParaView 6.1 superbuild (GUI, no MPI) for Frontera
+# Usage: bash pv.bld 2>&1 | tee bld.out
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SYSTEM=frontera
+TREE="$(realpath "$(cd "$HERE/../.." && pwd)")"  # TaccParaviewBuildSystem/ (symlinks resolved)
+SOURCES="$TREE/sources"
+BUILD="$TREE/build/$SYSTEM"               # TaccParaviewBuildSystem/build/frontera/
+
+# ── SameFileError fix ──────────────────────────────────────────────────────
+mkdir -p /tmp/py-fixup
+cat > /tmp/py-fixup/sitecustomize.py <<'EOF'
+import shutil as _shutil
+_orig = _shutil.copyfile
+def _safe(src, dst, **kw):
+    try: return _orig(src, dst, **kw)
+    except _shutil.SameFileError: pass
+_shutil.copyfile = _safe
+EOF
+export PYTHONPATH=/tmp/py-fixup${PYTHONPATH:+:$PYTHONPATH}
+
+source "$HERE/../${SYSTEM}.env"
+[[ "${BASH_SOURCE[0]}" == "${0}" ]] && set -euo pipefail
+
+# ── Sources ────────────────────────────────────────────────────────────────
+SRC="$SOURCES/paraview-superbuild"
+bash "$TREE/patch-ospray-denoiser.sh" "$SRC"
+DEPSDIR="$SOURCES/$SYSTEM/deps/usr"
+
+# ── Artifacts ─────────────────────────────────────────────────────────────
+# Promoted Qt6 (TaccVisBuildSystem/Qt6/), not a private build — see
+# ../../../Qt6/README.md for why. Relative path assumes Paraview and Qt6
+# remain siblings under the same TaccVisBuildSystem checkout.
+QT6DIR="$(realpath "$HERE/../../../Qt6")/build/$SYSTEM/qt6"
+[[ -f "$QT6DIR/lib/cmake/Qt6/Qt6Config.cmake" ]] || {
+    echo "ERROR: promoted Qt6 not found at $QT6DIR"
+    echo "       build it first: cd \$TaccVisBuildSystem/Qt6 && bash build.sh"
+    exit 1
+}
+BLDDIR="$BUILD/paraview/paraview-build"
+PVDIR="$BUILD/paraview-install"
+
+export PKG_CONFIG_PATH="$DEPSDIR/lib64/pkgconfig:$QT6DIR/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+export LD_LIBRARY_PATH="$DEPSDIR/lib64:$QT6DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export QT_PLUGIN_PATH="$QT6DIR/plugins"
+export QT_QPA_PLATFORM_PLUGIN_PATH="$QT_PLUGIN_PATH/platforms"
+
+mkdir -p "$BLDDIR"
+cd "$BLDDIR"
+
+echo "CMAKE VERSION: $(cmake --version | head -1)"
+cmake "$SRC" \
+  -G"Unix Makefiles" \
+  -DCMAKE_INSTALL_PREFIX="$PVDIR" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=gcc \
+  -DCMAKE_CXX_COMPILER=g++ \
+  -DCMAKE_PREFIX_PATH="$PVDIR" \
+  -DCMAKE_C_FLAGS="-fno-stack-protector" \
+  -DCMAKE_CXX_FLAGS="-fno-stack-protector" \
+  -DCMAKE_EXE_LINKER_FLAGS="-lssp -no-pie" \
+  -DCMAKE_SHARED_LINKER_FLAGS="-lssp" \
+  -DCMAKE_MODULE_LINKER_FLAGS="-lssp" \
+  -DENABLE_qt6=ON \
+  -DQt6_DIR="$QT6DIR/lib/cmake/Qt6" \
+  -DENABLE_mpi=OFF \
+  -DENABLE_ospray=ON \
+  -DENABLE_ispc=ON \
+  -DENABLE_embree=ON \
+  -DENABLE_openimagedenoise=ON \
+  -DENABLE_catalyst=ON \
+  -DENABLE_netcdf=ON \
+  -DPARAVIEW_EXTRA_CMAKE_ARGUMENTS="-DVTK_MODULE_ENABLE_VTK_GUISupportQtHelp=NO" \
+  2>&1 | tee cfg.out
+
+# adios2 disabled — SSL on Frontera is too old.
+make -j10 install 2>&1 | tee mk.out

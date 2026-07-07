@@ -1,0 +1,161 @@
+# Notes on Building RPMs from TaccParaviewBuildSystem
+
+Working notes from a relocatability investigation of the completed Frontera/Stampede3
+build trees, done to figure out what an RPM/Lmod-module packaging of ParaView actually
+needs to do. Findings below are empirical (`readelf -d`, cross-referencing against
+`fixup_bundle.unix.py`), verified against **Stampede3's completed build** (Frontera's
+own `paraview-install`/`paraview-osmesa-install` weren't finished at the time of this
+writing — re-run the checks below against Frontera's own artifacts once they exist,
+since its toolchain differences could in principle change the outcome).
+
+---
+
+## Current spec files — none of them start from a pre-built tarball
+
+Two generations exist, and **both rebuild from source inside `%build`**:
+
+- **`paraview.spec` / `paraview-osmesa.spec`** (ParaView 5.13.3, Qt5). Leaner: they lean
+  on TACC's existing system modules (`USE_SYSTEM_qt5=ON`, `USE_SYSTEM_boost=ON`,
+  `USE_SYSTEM_mpi=ON`, `USE_SYSTEM_python3=ON`, etc.) instead of vendoring Qt/deps
+  themselves, so there's a lot less machinery to unwind. Still a full
+  `git clone` + `cmake` + `make` on every RPM build, though — not a repackage.
+- **`paraview6.spec` / `paraview6-osmesa.spec`** (ParaView 6.1, Qt6). These duplicate
+  this repo's own `pv.bld`/`pvo.bld` logic wholesale inside the spec (module loads,
+  nproc limiter, SameFileError shim, OSPRay patch, the full cmake invocation) and
+  additionally assume a `qt6` module exists to load, rather than building Qt itself.
+
+**Recommendation:** neither pair is the right starting point to extend. Write a third,
+tar-based spec (sketch below) rather than trying to make either existing pair simpler —
+the whole point of the investigation below is that a full in-RPM rebuild is unnecessary
+once you have a build you trust from this repo's own `qt6.bld`/`pv.bld`/`pvo.bld`.
+
+---
+
+## What's actually relocatable in a completed build
+
+Checked via `readelf -d` against every binary/lib in
+`build/stampede3/{paraview-install,paraview-osmesa-install}`:
+
+| Layer | Status | Evidence |
+|---|---|---|
+| Core VTK/ParaView libs | **Relocatable** | `RUNPATH` is `$ORIGIN`/`$ORIGIN/../lib` throughout |
+| Compiler runtime (`libstdc++.so.6`, `libgcc_s.so.1`) | **Bundled** | present as real files in `paraview-install/lib` |
+| Qt6 (all `libQt6*.so.6` actually `NEEDED` by `paraview`/`libpq*`/`libvtkGUISupportQt`) | **Bundled** | cross-checked every `NEEDED` Qt entry against real files in `paraview-install/lib` — all present. Plus `bin/qt.conf` (`Prefix = ..`) and `bin/paraview.conf` use Qt's own relative-prefix mechanism for plugin/resource lookup. |
+| 7 XCB/xkbcommon libs (`libxkbcommon(.so.0\|-x11.so.0)`, `libxcb-cursor.so.0`, `libxcb-icccm.so.4`, `libxcb-image.so.0`, `libxcb-keysyms.so.1`, `libxcb-render-util.so.0`) | **Bundled** | same reason as Qt — these are exactly the ones `setup_deps.sh` had to `rpm2cpio` because they're missing from the base OS |
+| ~20 other X11/GL libs (`libxcb.so.1`, `libX11*`, `libGLX.so.0`, `libOpenGL.so.0`, `libSM.so.6`, `libICE.so.6`, several `libxcb-*`) | **Not bundled — assumed present** | not copied in; relies on the target's normal desktop X11/GL stack |
+| MPI (`paraview-osmesa-install/bin/{pvserver,pvdataserver,pvpython}` only) | **Not bundled — intentional** | `RUNPATH` has a literal absolute entry, e.g. `/opt/apps/gcc13/openmpi/5.0.8/lib` — correct HPC practice (MPI must match the site's fabric), but ties the artifact to that exact MPI version |
+
+**Why the bundled/assumed split lands where it does:** `fixup_bundle.unix.py` (in
+`sources/paraview-superbuild/superbuild/cmake/scripts/`) decides purely by path prefix:
+
+```python
+if path.startswith('/lib'):      return True   # excluded — treated as "system", not bundled
+if path.startswith('/usr/lib'):  return True
+if path.startswith('/usr/local/lib'): return True
+```
+
+Anything resolved from outside those three prefixes gets copied into the install tree.
+This is why Qt and the 7 XCB libs are bundled (they were linked from
+`sources/{system}/deps/usr/lib64`, a private extraction dir) while the base X11/GL
+stack isn't (it's already in `/usr/lib64`). **It's a mechanical rule, not a judgment
+about which libraries matter** — if a sysadmin ever installs those same 7 packages
+into the real `/usr/lib64` and the tree gets rebuilt, `fixup_bundle` would stop
+bundling them and the artifact would become dependent on that install existing on
+every target machine. Don't chase that "simplification" for anything meant to ship as
+a portable module — see the tradeoff discussion in conversation; the private
+`rpm2cpio` extraction this repo already does is the right call for portability, even
+though it's more local machinery to maintain.
+
+---
+
+## Required fix before packaging: strip a vestigial absolute RPATH
+
+9 files — `paraview-install/bin/paraview` plus 8 Qt-consuming libs
+(`libpqApplicationComponents`, `libpqComponents`, `libpqCore`, `libpqPython`,
+`libpqWidgets`, `libvtkGUISupportQt`, `libvtkPVIncubatorCAVEInteractionStyles`,
+`libvtkqttesting`) — carry a **leftover absolute RUNPATH/RPATH entry** pointing at the
+original build tree's `qt6/lib` (e.g. `/work2/.../build/stampede3/qt6/lib`), left over
+from linking against Qt before it got bundled. Currently harmless (the bundled copies
+in `$ORIGIN`/`$ORIGIN/../lib` resolve first), but it's dead weight that silently ties
+the tarball to that Lustre path still existing. Strip it during packaging:
+
+```bash
+find "$RPM_BUILD_ROOT/%{INSTALL_DIR}" -type f \( -perm -u+x -o -name '*.so*' \) | while read -r f; do
+    rp=$(patchelf --print-rpath "$f" 2>/dev/null) || continue
+    [[ "$rp" == *"/work"* ]] || continue
+    newrp=$(echo "$rp" | tr ':' '\n' | grep -v '^/work' | paste -sd: -)
+    patchelf --set-rpath "$newrp" "$f"
+done
+```
+
+Scans rather than hardcodes the 9 filenames, so it stays correct if a future ParaView
+version changes which files link against Qt. Needs `patchelf` on the RPM-build box —
+either the system's, or the one already built for ls6 at `sources/ls6/tools/bin/patchelf`.
+
+---
+
+## Modulefile: don't set `LD_LIBRARY_PATH`
+
+All the current spec files' modulefile templates do:
+
+```lua
+prepend_path( "LD_LIBRARY_PATH", pathJoin(pkg_dir, "lib"))
+```
+
+**Drop this line.** The binaries' own `RUNPATH` already resolves everything they need
+internally (that's the whole point of the bundling above) — `LD_LIBRARY_PATH` isn't
+required for `paraview`/`pvserver`/etc. to find their own libraries. Keeping it costs
+you on two fronts:
+
+- **Search-order fragility.** For `DT_RUNPATH`-tagged binaries (confirmed via
+  `readelf -d` — these use the modern tag, not legacy `DT_RPATH`), glibc's `ld.so`
+  checks `LD_LIBRARY_PATH` *before* `RUNPATH`. TACC compiler/Qt/MPI modules routinely
+  set `LD_LIBRARY_PATH` themselves. If a user loads one of those alongside/after
+  `paraview`, its libs can shadow the bundled ones — and since `prepend_path` puts the
+  most-recently-loaded module's path first, the outcome depends on **module load
+  order**, which is exactly the kind of "works for me, not for you" bug this setup
+  invites.
+- **Leakage the other direction.** If the module *does* set `LD_LIBRARY_PATH`, loading
+  `paraview` can also shadow *other, unrelated* programs' library resolution in the
+  same shell session with ParaView's bundled `libstdc++`/`libQt6*`/etc. Leaving
+  `LD_LIBRARY_PATH` alone means loading this module has zero effect on anything else
+  running in that session — isolation goes both ways.
+
+The one case this doesn't cover: a user building their **own ParaView plugin** against
+this install won't automatically inherit `RUNPATH` (it's per-binary, not transitive to
+separately-linked code). CMake's `find_package(ParaView)` normally sets a correct RPATH
+on such plugins automatically, so this is self-solving for anyone building properly
+against the installed CMake config — worth a line in module help text, not a reason to
+reintroduce `LD_LIBRARY_PATH` as a default.
+
+---
+
+## Sketch of a tar-based spec
+
+```
+Source0: paraview-install-frontera.tar.gz   # built + patchelf-cleaned, see above
+
+%prep
+%setup -q -c
+
+%build
+# nothing — already built by pv.bld
+
+%install
+mkdir -p $RPM_BUILD_ROOT/%{INSTALL_DIR}
+cp -a paraview-install/* $RPM_BUILD_ROOT/%{INSTALL_DIR}/
+# ... existing TACC boilerplate: canary file, tmpfs mount pattern,
+#     pv-parallel-startup, default_servers.pvsc, modulefile generation
+#     (drop the LD_LIBRARY_PATH prepend_path line — see above)
+```
+
+Keep all the non-build TACC boilerplate from the current specs (canary file, tmpfs
+mount dance, `pv-parallel-startup` wrapper, `default_servers.pvsc`, modulefile
+generation) — none of that is related to the build-vs-copy question, it's needed
+either way.
+
+For `paraview-osmesa`, the same applies, plus: since the MPI dependency is baked into
+the binaries' own `RUNPATH` as an absolute path already (not `LD_LIBRARY_PATH`), the
+module doesn't strictly need to set anything for library resolution — but users still
+want `module load openmpi/5.0.8` (or whatever matches) loaded for `ibrun`/Slurm PMI
+integration, which is a separate concern from library loading.

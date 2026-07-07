@@ -1,0 +1,109 @@
+#!/bin/bash
+# pvo.bld — ParaView 6.1 superbuild (OSMesa/MPI, no GUI) for Lonestar6
+# Usage: bash pvo.bld 2>&1 | tee bld.out
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SYSTEM=ls6
+TREE="$(realpath "$(cd "$HERE/../.." && pwd)")"  # TaccParaviewBuildSystem/ (symlinks resolved)
+SOURCES="$TREE/sources"
+BUILD="$TREE/build/$SYSTEM"               # TaccParaviewBuildSystem/build/ls6/
+
+# ── nproc limiter ─────────────────────────────────────────────────────────
+mkdir -p /tmp/nproc-wrapper
+printf '#!/bin/bash\necho 32\n' > /tmp/nproc-wrapper/nproc
+chmod +x /tmp/nproc-wrapper/nproc
+export PATH=/tmp/nproc-wrapper:$PATH
+
+# ── SameFileError fix ──────────────────────────────────────────────────────
+mkdir -p /tmp/py-fixup
+cat > /tmp/py-fixup/sitecustomize.py <<'EOF'
+import shutil as _shutil
+_orig = _shutil.copyfile
+def _safe(src, dst, **kw):
+    try: return _orig(src, dst, **kw)
+    except _shutil.SameFileError: pass
+_shutil.copyfile = _safe
+EOF
+export PYTHONPATH=/tmp/py-fixup${PYTHONPATH:+:$PYTHONPATH}
+
+# ── ldconfig / find wrappers ───────────────────────────────────────────────
+mkdir -p /tmp/fixup-wrapper
+cat > /tmp/fixup-wrapper/ldconfig <<'EOF'
+#!/bin/bash
+exec /sbin/ldconfig "$@" 2> >(grep -vE -e "Can't stat" -e "given more than once" -e "srvadmin" >&2)
+EOF
+chmod +x /tmp/fixup-wrapper/ldconfig
+cat > /tmp/fixup-wrapper/find <<'EOF'
+#!/bin/bash
+# Intel oneAPI's MPI lib/ dir has benign circular release/release_mt
+# compat symlinks. -L find hits "File system loop detected" on them but
+# still finds the correct -samefile matches — GNU find still exits
+# non-zero on any error though, which fixup_bundle.unix.py treats as a
+# hard failure. Swallow the exit code only when every stderr line is
+# that specific benign warning; otherwise preserve the real failure.
+err="$(mktemp)"
+/usr/bin/find "$@" 2>"$err"
+rc=$?
+if [[ $rc -ne 0 ]] && ! grep -qv "File system loop detected" "$err"; then
+    rc=0
+fi
+grep -v "File system loop detected" "$err" >&2
+rm -f "$err"
+exit $rc
+EOF
+chmod +x /tmp/fixup-wrapper/find
+export PATH=/tmp/fixup-wrapper:$PATH
+
+source "$HERE/../${SYSTEM}.env"
+[[ "${BASH_SOURCE[0]}" == "${0}" ]] && set -euo pipefail
+
+# ── Sources ────────────────────────────────────────────────────────────────
+SRC="$SOURCES/paraview-superbuild"
+bash "$TREE/patch-ospray-denoiser.sh" "$SRC"
+DEPSDIR="$SOURCES/$SYSTEM/deps/usr"
+
+# ── Artifacts ─────────────────────────────────────────────────────────────
+# Promoted Qt6 (TaccVisBuildSystem/Qt6/), not a private build — see
+# ../../../Qt6/README.md for why. Not strictly required (ENABLE_qt=OFF here),
+# but kept consistent with pv.bld for LD_LIBRARY_PATH construction.
+QT6DIR="$(realpath "$HERE/../../../Qt6")/build/$SYSTEM/qt6"
+[[ -f "$QT6DIR/lib/cmake/Qt6/Qt6Config.cmake" ]] || {
+    echo "ERROR: promoted Qt6 not found at $QT6DIR"
+    echo "       build it first: cd \$TaccVisBuildSystem/Qt6 && bash build.sh"
+    exit 1
+}
+BLDDIR="$BUILD/paraview-osmesa/paraview-build"
+PVDIR="$BUILD/paraview-osmesa-install"
+
+export PKG_CONFIG_PATH="$DEPSDIR/lib64/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+export LD_LIBRARY_PATH="$DEPSDIR/lib64:$QT6DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+mkdir -p "$BLDDIR"
+cd "$BLDDIR"
+
+cmake "$SRC" \
+  -G"Unix Makefiles" \
+  -DCMAKE_INSTALL_PREFIX="$PVDIR" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=gcc \
+  -DCMAKE_CXX_COMPILER=g++ \
+  -DCMAKE_PREFIX_PATH="$PVDIR" \
+  -DCMAKE_C_FLAGS="-fno-stack-protector" \
+  -DCMAKE_CXX_FLAGS="-fno-stack-protector" \
+  -DCMAKE_EXE_LINKER_FLAGS="-lssp -no-pie" \
+  -DCMAKE_SHARED_LINKER_FLAGS="-lssp" \
+  -DCMAKE_MODULE_LINKER_FLAGS="-lssp" \
+  -DENABLE_osmesa=ON \
+  -DENABLE_qt=OFF \
+  -DENABLE_mpi=ON \
+  -DUSE_SYSTEM_mpi=ON \
+  -DENABLE_ospray=ON \
+  -DENABLE_ispc=ON \
+  -DENABLE_embree=ON \
+  -DENABLE_openimagedenoise=ON \
+  -DENABLE_catalyst=ON \
+  -DENABLE_adios2=ON \
+  -DENABLE_netcdf=ON \
+  -DPARAVIEW_EXTRA_CMAKE_ARGUMENTS="-DPARAVIEW_USE_QT=OFF;-DPARAVIEW_USE_MPI=ON;-DVTK_USE_X=OFF;-DVTK_USE_WAYLAND=OFF;-DVTK_USE_Wayland=OFF;-DVTK_OPENGL_HAS_OSMESA=ON;-DVTK_DEFAULT_RENDER_WINDOW_HEADLESS=ON"
+
+make -j10 install 2>&1 | tee mk.out
