@@ -32,6 +32,8 @@ source "$HERE/../${SYSTEM}.env"
 # ── Sources ────────────────────────────────────────────────────────────────
 SRC="$SOURCES/paraview-superbuild"
 bash "$TREE/patch-ospray-denoiser.sh" "$SRC"
+bash "$TREE/patch-wslink-project.sh" "$SRC"
+bash "$TREE/patch-cmake-policy-minimum.sh" "$SRC"
 DEPSDIR="$SOURCES/$SYSTEM/deps/usr"
 
 # ── Artifacts ─────────────────────────────────────────────────────────────
@@ -76,6 +78,8 @@ cmake "$SRC" \
   -DENABLE_catalyst=ON \
   -DENABLE_adios2=ON \
   -DENABLE_netcdf=ON \
+  -DENABLE_paraviewweb=ON \
+  -DENABLE_pythonwslinkasync=ON \
   -DPARAVIEW_EXTRA_CMAKE_ARGUMENTS="-DVTK_MODULE_ENABLE_VTK_GUISupportQtHelp=NO" \
   2>&1 | tee cfg.out
 

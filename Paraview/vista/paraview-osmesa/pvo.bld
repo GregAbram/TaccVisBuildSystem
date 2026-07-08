@@ -60,6 +60,8 @@ echo "ISPC     $ISPC"
 export PATH="$ISPC_DIR/bin:$PATH"
 
 python3 "$HERE/../patch-ispc-aarch64.py" "$SRC"
+bash "$HERE/../patch-wslink-project.sh" "$SRC"
+bash "$HERE/../patch-cmake-policy-minimum.sh" "$SRC"
 
 export PKG_CONFIG_PATH="$DEPSDIR/lib64/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 export LD_LIBRARY_PATH="$DEPSDIR/lib64:$QT6DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
@@ -85,6 +87,8 @@ cmake "$SRC" \
   -DENABLE_catalyst=ON \
   -DENABLE_adios2=ON \
   -DENABLE_netcdf=ON \
+  -DENABLE_paraviewweb=ON \
+  -DENABLE_pythonwslinkasync=ON \
   -DENABLE_cuda=ON \
   -DUSE_NONFREE_COMPONENTS=ON \
   -DENABLE_visrtx=OFF \
