@@ -247,9 +247,23 @@ re-run against these fixes yet.
    `CMAKE_MODULE_LINKER_FLAGS` in both `vista/vtk/vtk.bld` and
    `vista/vtk-osmesa/vtko.bld` so the linker actually searches that
    directory. Pinned to hdf5/1.14.6's exact installed filenames. **Confirmed
-   working** — the next vista build attempt got past this point cleanly. Not
-   checked whether ls6/stampede3/frontera hit the same netCDF/HDF5
-   target-naming issue (their builds haven't gotten this far yet).
+   working** — the next vista build attempt got past this point cleanly.
+
+   **Also hit on stampede3, confirmed via a from-scratch build attempt
+   (2026-07-08):** identical failure shape, different module path
+   (`/home1/apps/gcc13/hdf5/1.14.6/lib/` there vs `gcc14` on vista — same
+   `hdf5/1.14.6` SONAME versions though, `libhdf5.so.310.5.1`/
+   `libhdf5_hl.so.310.0.6`). Fixed the same way in
+   `stampede3/setup_deps.sh`/`stampede3/vtk/vtk.bld`/
+   `stampede3/vtk-osmesa/vtko.bld`. Also confirms (by getting well past
+   Configure/Generate into actual compiling before hitting this) that
+   stampede3 does **not** hit the JPEG CMake bug from item 1 above — makes
+   sense, since stampede3 finds `libjpeg-turbo-devel` as a real system
+   package via normal `find_package` resolution, never pre-seeding
+   `JPEG_LIBRARY` the way vista's custom extraction needed to. Not yet
+   checked whether the HDF5 fix itself is confirmed working end-to-end on
+   stampede3 (found via log inspection, not yet re-run). ls6/frontera still
+   unchecked.
 3. **`liblz4.so` was a dangling symlink on both vista and stampede3 (Rocky 9),
    discovered on a vista build past the HDF5 fix above (2026-07-07):**
    `make: *** No rule to make target '.../liblz4.so', needed by

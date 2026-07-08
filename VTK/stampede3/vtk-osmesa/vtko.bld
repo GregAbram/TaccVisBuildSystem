@@ -46,6 +46,14 @@ echo "CMAKE VERSION: $(cmake --version | head -1)"
 # PKG_CONFIG_PATH/LD_LIBRARY_PATH above are invisible to it. Hit this directly
 # on the GUI variant 2026-07-06: "Could NOT find LZ4 (missing: LZ4_LIBRARY
 # LZ4_INCLUDE_DIR)" — same VTK_MODULE_USE_EXTERNAL_VTK_lz4=ON flag is set here.
+#
+# HDF5/netCDF hit a real link failure on the GUI variant on an actual
+# stampede3 build (2026-07-08): "cannot find -lhdf5_hl-shared"/
+# "-lhdf5-shared" — netCDF's own CMake package lists HDF5's un-namespaced
+# target names in its INTERFACE_LINK_LIBRARIES, but VTK never creates a
+# target by that name in its own build. Same issue as vista; fixed the same
+# way — compat symlinks in stampede3/setup_deps.sh plus the
+# -L$VTK_DEPSDIR/lib64 below.
 cmake "$VTK_SRC" \
   -G"Unix Makefiles" \
   -DCMAKE_INSTALL_PREFIX="$VTKDIR" \
@@ -54,9 +62,9 @@ cmake "$VTK_SRC" \
   -DCMAKE_CXX_COMPILER=g++ \
   -DCMAKE_C_FLAGS="-fno-stack-protector" \
   -DCMAKE_CXX_FLAGS="-fno-stack-protector" \
-  -DCMAKE_EXE_LINKER_FLAGS="-lssp -no-pie" \
-  -DCMAKE_SHARED_LINKER_FLAGS="-lssp" \
-  -DCMAKE_MODULE_LINKER_FLAGS="-lssp" \
+  -DCMAKE_EXE_LINKER_FLAGS="-lssp -no-pie -L$VTK_DEPSDIR/lib64" \
+  -DCMAKE_SHARED_LINKER_FLAGS="-lssp -L$VTK_DEPSDIR/lib64" \
+  -DCMAKE_MODULE_LINKER_FLAGS="-lssp -L$VTK_DEPSDIR/lib64" \
   -DVTK_USE_X=OFF \
   -DVTK_USE_WAYLAND=OFF \
   -DVTK_DEFAULT_RENDER_WINDOW_HEADLESS=ON \
