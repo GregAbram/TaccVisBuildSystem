@@ -40,8 +40,34 @@ BLU='\033[0;34m'; DIM='\033[2m'; NC='\033[0m'
 
 # check_build LABEL SENTINEL BUILDDIR LOGFILE
 check_build() {
-    local label="$1" sentinel="$2" builddir="$3" logfile="$4"
+    local label="$1" sentinel="$2" builddir="$3" logfile="$4" statefile="${5:-}"
     local icon status color ts_str
+
+    # State file (build/$SYSTEM/<variant>.state) is the primary signal now —
+    # written by build.sh itself, describes build *products* not process
+    # liveness (a killed/crashed build just leaves it truthfully wherever it
+    # was, never lies). Falls back to the old sentinel-based heuristic below
+    # only for builds that predate this feature (no state file yet).
+    if [[ -n "$statefile" && -f "$statefile" ]]; then
+        local state; state=$(cat "$statefile" 2>/dev/null)
+        case "$state" in
+            done)
+                icon="✓"; color="$GRN"; status="DONE"
+                ts_str=$(_mstr "$statefile")
+                ;;
+            in-progress)
+                icon="⟳"; color="$YLW"; status="IN PROGRESS"
+                ts_str="since $(_mstr "$statefile")"
+                ;;
+            *)
+                icon=" "; color="$DIM"; status="not started"
+                ts_str=""
+                ;;
+        esac
+        printf "  [${color}${icon}${NC}] %-28s ${color}%-22s${NC}  %s\n" \
+               "$label" "$status" "$ts_str"
+        return
+    fi
 
     if [[ -f "$sentinel" ]]; then
         # Sentinel existing only proves a PAST build finished — it doesn't mean
@@ -138,17 +164,25 @@ for SYSTEM in frontera ls6 stampede3 vista; do
     VTK_BUILD="$B/vtk/vtk-build"
     check_build "vtk (GUI)" \
         "$B/vtk-install/lib64/libvtkCommonCore-9.5.so" \
-        "$VTK_BUILD" "$VTK_BUILD/mk.out"
+        "$VTK_BUILD" "$VTK_BUILD/mk.out" "$B/vtk.state"
 
     # VTK OSMesa/MPI variant
     VTKO_BUILD="$B/vtk-osmesa/vtk-build"
     check_build "vtk-osmesa" \
         "$B/vtk-osmesa-install/lib64/libvtkCommonCore-9.5.so" \
-        "$VTKO_BUILD" "$VTKO_BUILD/mk.out"
+        "$VTKO_BUILD" "$VTKO_BUILD/mk.out" "$B/vtk-osmesa.state"
 
     (( total += 2 ))
-    [[ -f "$B/vtk-install/lib64/libvtkCommonCore-9.5.so" ]]        && (( done_++ ))
-    [[ -f "$B/vtk-osmesa-install/lib64/libvtkCommonCore-9.5.so" ]] && (( done_++ ))
+    if [[ -f "$B/vtk.state" ]]; then
+        [[ "$(cat "$B/vtk.state" 2>/dev/null)" == "done" ]] && (( done_++ ))
+    else
+        [[ -f "$B/vtk-install/lib64/libvtkCommonCore-9.5.so" ]] && (( done_++ ))
+    fi
+    if [[ -f "$B/vtk-osmesa.state" ]]; then
+        [[ "$(cat "$B/vtk-osmesa.state" 2>/dev/null)" == "done" ]] && (( done_++ ))
+    else
+        [[ -f "$B/vtk-osmesa-install/lib64/libvtkCommonCore-9.5.so" ]] && (( done_++ ))
+    fi
 done
 
 echo ""

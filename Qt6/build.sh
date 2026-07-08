@@ -4,10 +4,30 @@
 # sources are present, then builds qt6.
 #
 # Usage:
-#   bash build.sh
+#   bash build.sh [-c]
 #   SYSTEM=ls6 bash build.sh     # override system detection
+#
+# State tracking: build/$SYSTEM/qt6.state holds not-started|in-progress|done,
+# describing the build *products*, not whether a process is currently
+# running — a killed/crashed build just leaves it at whatever it truthfully
+# was (in-progress), never lies. Default behavior obeys it: "done" means
+# skip entirely (not even setup_deps.sh runs). Pass -c to force a clean
+# restart: wipes build/$SYSTEM/ and sources/$SYSTEM/ (not sources/ shared
+# across systems, like the qt-everywhere-src tarball extraction — that's
+# shared, not per-system) and rebuilds from scratch.
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+CLEAN=0
+ARGS=()
+for a in "$@"; do
+    if [[ "$a" == "-c" ]]; then
+        CLEAN=1
+    else
+        ARGS+=("$a")
+    fi
+done
+set -- "${ARGS[@]}"
 
 # ── System detection ────────────────────────────────────────────────────────
 if [[ -z "${SYSTEM:-}" ]]; then
@@ -24,6 +44,21 @@ if [[ -z "${SYSTEM:-}" ]]; then
 fi
 
 echo "[build.sh] System : $SYSTEM"
+
+STATE_FILE="$HERE/build/$SYSTEM/qt6.state"
+get_state() { [[ -f "$STATE_FILE" ]] && cat "$STATE_FILE" || echo "not-started"; }
+set_state() { mkdir -p "$(dirname "$STATE_FILE")"; echo "$1" > "$STATE_FILE"; }
+
+if [[ "$CLEAN" -eq 1 ]]; then
+    echo "[build.sh] -c: wiping build/$SYSTEM and sources/$SYSTEM (clean restart)"
+    rm -rf "$HERE/build/$SYSTEM"
+    rm -rf "$HERE/sources/$SYSTEM"
+elif [[ "$(get_state)" == "done" ]]; then
+    echo "[build.sh] qt6: already done (build/$SYSTEM/qt6.state) — skipping"
+    exit 0
+fi
+
+set_state "in-progress"
 
 # ── Ensure sources and deps are present ─────────────────────────────────────
 echo ""
@@ -46,6 +81,8 @@ if [[ $rc -ne 0 ]]; then
     echo "[build.sh] FAILED (exit $rc): qt6.bld  →  $LOGDIR/qt6.log"
     exit $rc
 fi
+
+set_state "done"
 
 echo ""
 echo "[build.sh] Done: $SYSTEM/qt6"

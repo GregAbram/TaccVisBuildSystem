@@ -4,13 +4,34 @@
 # all sources and deps are present, then runs build steps.
 #
 # Usage:
-#   bash build.sh [paraview|paraview-osmesa|all]
+#   bash build.sh [paraview|paraview-osmesa|all] [-c]
 #   SYSTEM=ls6 bash build.sh paraview     # override system detection
 #
 # Qt6 is no longer built here — it's provided by the promoted ../Qt6 project
 # (see pv.bld/pvo.bld's QT6DIR).
+#
+# State tracking: build/$SYSTEM/<variant>.state holds not-started|in-progress
+# |done, describing the build *products*, not whether a process is currently
+# running — a killed/crashed build just leaves it at whatever it truthfully
+# was (in-progress), never lies. Default behavior obeys it per variant:
+# "done" means that variant is skipped entirely. Pass -c to force a clean
+# restart instead: wipes the whole build/$SYSTEM/ and sources/$SYSTEM/ (both
+# variants, not just the one requested — sources/deps are shared between
+# them) and rebuilds from scratch. Doesn't touch sources/ shared across
+# systems (paraview-superbuild's own clone).
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+CLEAN=0
+ARGS=()
+for a in "$@"; do
+    if [[ "$a" == "-c" ]]; then
+        CLEAN=1
+    else
+        ARGS+=("$a")
+    fi
+done
+set -- "${ARGS[@]}"
 
 # ── System detection ────────────────────────────────────────────────────────
 if [[ -z "${SYSTEM:-}" ]]; then
@@ -28,6 +49,12 @@ fi
 
 echo "[build.sh] System : $SYSTEM"
 
+if [[ "$CLEAN" -eq 1 ]]; then
+    echo "[build.sh] -c: wiping build/$SYSTEM and sources/$SYSTEM (clean restart)"
+    rm -rf "$HERE/build/$SYSTEM"
+    rm -rf "$HERE/sources/$SYSTEM"
+fi
+
 # ── Ensure sources and deps are present ─────────────────────────────────────
 echo ""
 echo "[build.sh] ── setup_deps ──────────────────────────────────────────────"
@@ -42,25 +69,37 @@ STEP="${1:-all}"
 LOGDIR="$HERE/build/$SYSTEM/logs"
 mkdir -p "$LOGDIR"
 
+# run_step VARIANT SCRIPT
+get_state() { local f="$HERE/build/$SYSTEM/$1.state"; [[ -f "$f" ]] && cat "$f" || echo "not-started"; }
+set_state() { local f="$HERE/build/$SYSTEM/$1.state"; mkdir -p "$(dirname "$f")"; echo "$2" > "$f"; }
+
 run_step() {
-    local script="$HERE/$SYSTEM/$1"
-    local logfile="$LOGDIR/$(basename "$1" .bld).log"
+    local variant="$1" script="$HERE/$SYSTEM/$2"
+    local logfile="$LOGDIR/$(basename "$2" .bld).log"
+
+    if [[ "$(get_state "$variant")" == "done" ]]; then
+        echo "[build.sh] $variant: already done (build/$SYSTEM/$variant.state) — skipping"
+        return 0
+    fi
+    set_state "$variant" "in-progress"
+
     echo ""
-    echo "[build.sh] ── $1 ──────────────────────────────────────────────"
+    echo "[build.sh] ── $2 ──────────────────────────────────────────────"
     bash "$script" 2>&1 | tee "$logfile"
     local rc=${PIPESTATUS[0]}
     if [[ $rc -ne 0 ]]; then
         echo "[build.sh] FAILED (exit $rc): $script  →  $logfile"
         exit $rc
     fi
+    set_state "$variant" "done"
 }
 
 case "$STEP" in
-    paraview)        run_step paraview/pv.bld ;;
-    paraview-osmesa) run_step paraview-osmesa/pvo.bld ;;
+    paraview)        run_step paraview paraview/pv.bld ;;
+    paraview-osmesa) run_step paraview-osmesa paraview-osmesa/pvo.bld ;;
     all)
-        run_step paraview/pv.bld
-        run_step paraview-osmesa/pvo.bld
+        run_step paraview paraview/pv.bld
+        run_step paraview-osmesa paraview-osmesa/pvo.bld
         ;;
     *)
         echo "Usage: $0 [paraview|paraview-osmesa|all]"

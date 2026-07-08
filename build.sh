@@ -5,11 +5,31 @@
 # (or all of them) by delegating to that submodule's own build.sh.
 #
 # Usage:
-#   bash build.sh [qt6|paraview|visit|vtk|all]
+#   bash build.sh [qt6|paraview|visit|vtk|all] [-c]
 #   SYSTEM=ls6 bash build.sh paraview     # override system detection
+#
+# Each project tracks its own build state in build/$SYSTEM/<variant>.state
+# (not-started|in-progress|done). Default behavior obeys that state — a
+# variant already marked "done" is skipped entirely (no setup_deps.sh/cmake/
+# make re-invoked). Pass -c to force a clean restart instead: wipes that
+# variant's build/$SYSTEM/ and sources/$SYSTEM/ (not the shared cross-system
+# source clones — VTK's git checkout, ParaView's superbuild clone, etc. —
+# since those are used by every system, not just this one) and rebuilds from
+# scratch. -c can appear anywhere in the argument list.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+CLEAN=0
+ARGS=()
+for a in "$@"; do
+    if [[ "$a" == "-c" ]]; then
+        CLEAN=1
+    else
+        ARGS+=("$a")
+    fi
+done
+set -- "${ARGS[@]+"${ARGS[@]}"}"
 
 # ── System detection ─────────────────────────────────────────────────────────
 if [[ -z "${SYSTEM:-}" ]]; then
@@ -29,13 +49,16 @@ echo "[build.sh] System : $SYSTEM"
 
 APP="$(echo "${1:-all}" | tr '[:upper:]' '[:lower:]')"
 
+CLEAN_FLAG=()
+[[ "$CLEAN" -eq 1 ]] && CLEAN_FLAG=(-c)
+
 build_qt6() {
     if [[ ! -f "$HERE/Qt6/build.sh" ]]; then
         echo "[build.sh] ERROR: Qt6/build.sh not found"
         return 1
     fi
     echo "[build.sh] === Qt6 ($SYSTEM) ==="
-    (cd "$HERE/Qt6" && bash build.sh)
+    (cd "$HERE/Qt6" && bash build.sh "${CLEAN_FLAG[@]+"${CLEAN_FLAG[@]}"}")
 }
 
 build_paraview() {
@@ -48,7 +71,7 @@ build_paraview() {
     # was promoted (see Paraview's git log), so delegating normally is safe
     # again (no more redundant Qt6 rebuild to route around).
     echo "[build.sh] === Paraview ($SYSTEM) ==="
-    (cd "$HERE/Paraview" && bash build.sh all)
+    (cd "$HERE/Paraview" && bash build.sh all "${CLEAN_FLAG[@]+"${CLEAN_FLAG[@]}"}")
 }
 
 build_visit() {
@@ -57,7 +80,7 @@ build_visit() {
         return 1
     fi
     echo "[build.sh] === Visit ($SYSTEM) ==="
-    (cd "$HERE/Visit" && bash build.sh all)
+    (cd "$HERE/Visit" && bash build.sh all "${CLEAN_FLAG[@]+"${CLEAN_FLAG[@]}"}")
 }
 
 build_vtk() {
@@ -70,7 +93,7 @@ build_vtk() {
     # Qt6/ install like Paraview does, not an admin-managed qt6 module (that
     # plan was superseded — see VTK/NOTES.md).
     echo "[build.sh] === VTK ($SYSTEM) ==="
-    (cd "$HERE/VTK" && bash build.sh all)
+    (cd "$HERE/VTK" && bash build.sh all "${CLEAN_FLAG[@]+"${CLEAN_FLAG[@]}"}")
 }
 
 RC=0

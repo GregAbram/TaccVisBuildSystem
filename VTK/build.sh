@@ -5,14 +5,35 @@
 # runs the requested build step(s).
 #
 # Usage:
-#   bash build.sh [vtk|vtk-osmesa|all]
+#   bash build.sh [vtk|vtk-osmesa|all] [-c]
 #   SYSTEM=ls6 bash build.sh vtk     # override system detection
 #
 # vtk         — GUI variant (X11/GLX + Qt6, no MPI)
 # vtk-osmesa  — headless variant (OSMesa via dlopen at runtime, MPI, no Qt)
 # all         — vtk then vtk-osmesa (default)
+#
+# State tracking: build/$SYSTEM/<variant>.state holds not-started|in-progress
+# |done, describing the build *products*, not whether a process is currently
+# running — a killed/crashed build just leaves it at whatever it truthfully
+# was (in-progress), never lies. Default behavior obeys it per variant:
+# "done" means that variant is skipped entirely. Pass -c to force a clean
+# restart instead: wipes the whole build/$SYSTEM/ and sources/$SYSTEM/ (both
+# variants, not just the one requested — sources/deps are shared between
+# them) and rebuilds from scratch. Doesn't touch sources/ shared across
+# systems (the VTK git clone itself).
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+CLEAN=0
+ARGS=()
+for a in "$@"; do
+    if [[ "$a" == "-c" ]]; then
+        CLEAN=1
+    else
+        ARGS+=("$a")
+    fi
+done
+set -- "${ARGS[@]}"
 
 # ── System detection ────────────────────────────────────────────────────────
 if [[ -z "${SYSTEM:-}" ]]; then
@@ -30,6 +51,12 @@ fi
 
 echo "[build.sh] System : $SYSTEM"
 
+if [[ "$CLEAN" -eq 1 ]]; then
+    echo "[build.sh] -c: wiping build/$SYSTEM and sources/$SYSTEM (clean restart)"
+    rm -rf "$HERE/build/$SYSTEM"
+    rm -rf "$HERE/sources/$SYSTEM"
+fi
+
 # ── Ensure sources are present ──────────────────────────────────────────────
 echo ""
 echo "[build.sh] ── setup_deps ──────────────────────────────────────────────"
@@ -44,25 +71,37 @@ STEP="${1:-all}"
 LOGDIR="$HERE/build/$SYSTEM/logs"
 mkdir -p "$LOGDIR"
 
+# run_step VARIANT SCRIPT
+get_state() { local f="$HERE/build/$SYSTEM/$1.state"; [[ -f "$f" ]] && cat "$f" || echo "not-started"; }
+set_state() { local f="$HERE/build/$SYSTEM/$1.state"; mkdir -p "$(dirname "$f")"; echo "$2" > "$f"; }
+
 run_step() {
-    local script="$HERE/$SYSTEM/$1"
-    local logfile="$LOGDIR/$(basename "$1" .bld).log"
+    local variant="$1" script="$HERE/$SYSTEM/$2"
+    local logfile="$LOGDIR/$(basename "$2" .bld).log"
+
+    if [[ "$(get_state "$variant")" == "done" ]]; then
+        echo "[build.sh] $variant: already done (build/$SYSTEM/$variant.state) — skipping"
+        return 0
+    fi
+    set_state "$variant" "in-progress"
+
     echo ""
-    echo "[build.sh] ── $1 ──────────────────────────────────────────────"
+    echo "[build.sh] ── $2 ──────────────────────────────────────────────"
     bash "$script" 2>&1 | tee "$logfile"
     local rc=${PIPESTATUS[0]}
     if [[ $rc -ne 0 ]]; then
         echo "[build.sh] FAILED (exit $rc): $script  →  $logfile"
         exit $rc
     fi
+    set_state "$variant" "done"
 }
 
 case "$STEP" in
-    vtk)        run_step vtk/vtk.bld ;;
-    vtk-osmesa) run_step vtk-osmesa/vtko.bld ;;
+    vtk)        run_step vtk vtk/vtk.bld ;;
+    vtk-osmesa) run_step vtk-osmesa vtk-osmesa/vtko.bld ;;
     all)
-        run_step vtk/vtk.bld
-        run_step vtk-osmesa/vtko.bld
+        run_step vtk vtk/vtk.bld
+        run_step vtk-osmesa vtk-osmesa/vtko.bld
         ;;
     *)
         echo "Usage: $0 [vtk|vtk-osmesa|all]"
