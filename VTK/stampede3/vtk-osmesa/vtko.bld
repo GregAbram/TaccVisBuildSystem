@@ -18,10 +18,17 @@ source "$PARAVIEW_DIR/$SYSTEM/$SYSTEM.env"
 # all four systems (ls6/vista only have 1.14.1); see NOTES.md's caveat.
 module load phdf5/1.14.6 pnetcdf/1.14.0 netcdf/4.9.2 eigen/3.4.0
 # libOSMesa.so is dlopen'd by VTK at runtime, not linked at build time — see
-# frontera/vtk-osmesa/vtko.bld's comment for why. NOT YET CONFIRMED that the
-# `swr` module exists on stampede3 specifically (only checked on Frontera) —
-# if this module load fails, check `module spider swr` here first.
-module load swr
+# frontera/vtk-osmesa/vtko.bld's comment for why, so nothing here is needed
+# for THIS build to succeed. NOTES.md previously claimed swr was "confirmed
+# working" on stampede3 (2026-07-06) — that did not reproduce on an actual
+# rerun (2026-07-08): "Lmod has detected the following error: The following
+# module(s) are unknown: 'swr'" under set -euo pipefail, hard-failing before
+# even reaching cmake. Same fix as vista: no module load here; runtime
+# substitute for whoever runs the installed osmesa-variant binaries is
+# VisIt's own private Mesa 17.3.9 build for stampede3, which already
+# produces a real libOSMesa.so —
+# Visit/build/stampede3/third_party/mesagl/17.3.9/linux-x86_64_gcc-13.2/lib/
+# — wired into set.env, not here, since it's a runtime-only concern.
 
 [[ -f "$VTK_SRC/CMakeLists.txt" ]] || {
     echo "[vtko.bld] ERROR: $VTK_SRC not populated — run setup_deps.sh first"

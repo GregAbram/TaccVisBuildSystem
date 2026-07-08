@@ -293,15 +293,34 @@ re-run against these fixes yet.
    systems' `vtk-osmesa/vtko.bld`. **Confirmed fixed** — vista's
    `vtk-osmesa` build completed successfully (2026-07-07 16:14). Not yet
    re-verified on ls6/stampede3/frontera.
-5. **`swr` module availability on ls6/vista** — confirmed on Frontera; **now also
-   confirmed working on stampede3** (used successfully partway through the same
-   2026-07-06 test build before hitting the LZ4 error above). **Confirmed absent on
-   vista** (aarch64 — swr/OpenSWR is x86_64-only, as expected). Fixed:
-   `vista/vtk-osmesa/vtko.bld` no longer does `module load swr` (would have hard-failed
-   under `set -euo pipefail`); the runtime substitute for vista is VisIt's own private
-   Mesa 17.3.9 llvmpipe build, which already produces a real `libOSMesa.so` at
-   `Visit/build/vista/third_party/mesagl/17.3.9/linux-aarch64_gcc-13.2/lib/` (needs its
-   LLVM 6.0.1 sibling dir on `LD_LIBRARY_PATH` too). Still unconfirmed on ls6.
+5. **`swr` module availability — confirmed on Frontera only; wrong on stampede3,
+   confirmed absent on vista.** Originally claimed "confirmed working on
+   stampede3" (2026-07-06, based on partial evidence from a test build that got
+   partway through before hitting the LZ4 error) — **did not reproduce on an
+   actual full rerun (2026-07-08)**: `module load swr` hard-failed with
+   "module(s) are unknown: 'swr'" under `set -euo pipefail`, the exact same
+   failure mode already fixed on vista. Confirmed absent on vista separately
+   (aarch64 — swr/OpenSWR is x86_64-only, as expected — that part of the
+   original claim was right). Fixed the same way on both:
+   `vista/vtk-osmesa/vtko.bld` and `stampede3/vtk-osmesa/vtko.bld` no longer do
+   `module load swr`; the runtime substitute (wired into `set.env`, not the
+   build itself) is each system's own copy of VisIt's private Mesa 17.3.9
+   llvmpipe build, which already produces a real `libOSMesa.so` (plus its
+   LLVM 6.0.1 sibling dir on `LD_LIBRARY_PATH`) —
+   `Visit/build/{vista,stampede3}/third_party/{mesagl,llvm}/...`.
+
+   **`ls6/vtk-osmesa/vtko.bld` fixed pre-emptively too (2026-07-08), not yet
+   confirmed by an actual failure** — two-for-two on the same module missing
+   on every non-Frontera system actually tested is a pattern, not a
+   coincidence, so this was fixed ahead of hitting it rather than waiting.
+   One real difference: VisIt hasn't been built on ls6 at all yet, so the
+   `Visit/build/ls6/third_party/mesagl/...` substitute path doesn't exist
+   yet either — `set.env`'s `_set_env_add` just warns rather than erroring
+   if it's missing. Since the top-level `build.sh` runs Visit before VTK, an
+   overnight `-c` restart of everything should produce it in time; if VisIt
+   fails to build on ls6 for some other reason, this substitute won't be
+   there and `vtk-osmesa` will be missing `libOSMesa.so` at runtime (though
+   it should still *build* fine, since this is a runtime-only concern).
 6. **Frontera's promoted Qt6 build status should be re-checked** — as of the
    2026-07-06 pass, Qt6 shows built and ready (`Qt6Config.cmake` present) on all
    four systems, including Frontera, which earlier only had `qt6-build/` (in

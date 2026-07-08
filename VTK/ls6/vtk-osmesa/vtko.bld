@@ -18,10 +18,19 @@ source "$PARAVIEW_DIR/$SYSTEM/$SYSTEM.env"
 # four systems (stampede3 only has 1.14.0); see NOTES.md's caveat.
 module load phdf5/1.14.6 pnetcdf/1.14.1 netcdf/4.9.2 eigen/3.4.0
 # libOSMesa.so is dlopen'd by VTK at runtime, not linked at build time — see
-# frontera/vtk-osmesa/vtko.bld's comment for why. NOT YET CONFIRMED that the
-# `swr` module exists on ls6 specifically (only checked on Frontera) — if this
-# module load fails, check `module spider swr` here first.
-module load swr
+# frontera/vtk-osmesa/vtko.bld's comment for why, so nothing here is needed
+# for THIS build to succeed. Removed pre-emptively (2026-07-08) rather than
+# waiting for an actual failure: the same "module load swr" line has now
+# failed on both other non-Frontera systems actually tested (vista, then
+# stampede3 — the latter despite NOTES.md previously claiming it was
+# confirmed working there, which didn't hold up on a real rerun), so ls6
+# hitting the same wall is the way to bet, not the exception. Same
+# substitute as vista/stampede3: whoever runs the installed osmesa-variant
+# binaries needs VisIt's own private Mesa 17.3.9 build for ls6 on
+# LD_LIBRARY_PATH (wired into set.env, not here) — that build doesn't exist
+# yet as of this writing (VisIt hasn't been built on ls6 at all), but the
+# top-level build.sh runs Visit before VTK, so an overnight `-c` restart of
+# everything should produce it in time.
 
 [[ -f "$VTK_SRC/CMakeLists.txt" ]] || {
     echo "[vtko.bld] ERROR: $VTK_SRC not populated — run setup_deps.sh first"
