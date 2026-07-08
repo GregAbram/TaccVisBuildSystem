@@ -22,12 +22,16 @@ source "$PARAVIEW_DIR/$SYSTEM/$SYSTEM.env"
 module load phdf5/1.14.6 pnetcdf/1.14.1 netcdf/4.9.2 eigen/3.4.0
 # libOSMesa.so is dlopen'd by VTK at RUNTIME, not linked at build time (no
 # VTK_OPENGL_HAS_OSMESA option exists in VTK 9.5.0 — checked the actual source;
-# that flag is a stale holdover in ParaView's own pvo.bld). `swr` (OpenSWR
-# software rasterizer) is the TACC module that ships a working libOSMesa.so;
-# loading it here just makes sure LD_LIBRARY_PATH is set for anything that
-# happens to check for it during configure, and documents the real runtime
-# dependency for whoever runs the installed binaries later.
-module load swr
+# that flag is a stale holdover in ParaView's own pvo.bld), so nothing here is
+# needed for THIS build to succeed. `swr` (OpenSWR software rasterizer) does
+# work on Frontera (confirmed: swr/19.0.6, 20.0.5, 21.2.5) and is probably
+# faster than the alternative, but it's not actually required — VTK doesn't
+# care which libOSMesa.so implementation provides the symbol. Standardized
+# on the same substitute the other three systems now use (2026-07-08), for
+# one uniform mechanism instead of "Frontera does it one way, everyone else
+# does it another": VisIt's own private Mesa 17.3.9 build, wired into
+# set.env rather than here (runtime-only concern). If Frontera's swr turns
+# out meaningfully faster in practice, this can be revisited.
 
 [[ -f "$VTK_SRC/CMakeLists.txt" ]] || {
     echo "[vtko.bld] ERROR: $VTK_SRC not populated — run setup_deps.sh first"
