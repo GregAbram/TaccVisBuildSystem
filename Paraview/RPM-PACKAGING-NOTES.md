@@ -68,33 +68,120 @@ though it's more local machinery to maintain.
 
 ---
 
-## Required fix before packaging: strip a vestigial absolute RPATH
+## Provenance: what's actually built here vs. bundled from elsewhere
 
-9 files — `paraview-install/bin/paraview` plus 8 Qt-consuming libs
-(`libpqApplicationComponents`, `libpqComponents`, `libpqCore`, `libpqPython`,
-`libpqWidgets`, `libvtkGUISupportQt`, `libvtkPVIncubatorCAVEInteractionStyles`,
-`libvtkqttesting`) — carry a **leftover absolute RUNPATH/RPATH entry** pointing at the
-original build tree's `qt6/lib` (e.g. `/work2/.../build/stampede3/qt6/lib`), left over
-from linking against Qt before it got bundled. Currently harmless (the bundled copies
-in `$ORIGIN`/`$ORIGIN/../lib` resolve first), but it's dead weight that silently ties
-the tarball to that Lustre path still existing. Strip it during packaging:
+Checked which bundled `.so` files correspond to a real `superbuild_add_project(...)`
+definition (compiled from source by this build) versus ones that only got swept into
+the tarball by `fixup_bundle`'s mechanical "not resolved from `/usr/lib`" rule.
+Verified against Stampede3's completed `paraview-install` by cross-referencing every
+non-symlink `.so` in `lib/` against
+`sources/paraview-superbuild/superbuild/projects/*.cmake` project definitions and the
+actual completed build directories under `paraview-build/superbuild/<name>/`.
+
+**Genuinely built here** (real `ExternalProject_Add` compile, confirmed via completed
+build/install directories): all `libvtk*`/`libpq*` (ParaView/VTK proper), plus `hdf5`,
+`szip`, `bzip2`, `curl`, `png`, `zlib`, `xz`, `zstd`, `sqlite`, `ffi`, `utillinux`
+(provides `libuuid`), and the explicitly-enabled extras (`adios2`, `catalyst`,
+`ospray`/`openvkl`/`embree`/`ispc`/`rkcommon`/`OpenImageDenoise`, `tbb`).
+
+**Correction:** an earlier pass of this doc claimed `sqlite`/`ffi`/`libuuid` had no
+`superbuild_add_project` and were picked up transitively from the toolchain/module
+environment — that was wrong, caused by a `find -maxdepth 1` that missed
+`superbuild/projects/apple-unix/{sqlite,ffi}.cmake` and
+`superbuild/projects/unix/utillinux.cmake`. All three are genuinely compiled from
+source here (confirmed via completed build directories under
+`paraview-build/superbuild/{sqlite,ffi,utillinux}/`). None of them are things
+ParaView itself asked for, though — `sqlite`'s own comment says it's needed for
+"external Qt builds" and GDAL, `utillinux`'s says "we only need libuuid for
+fontconfig", and `ffi` is CPython's standard `_ctypes` build dependency. They're
+transitive needs of Qt/fontconfig/Python, not ParaView.
+
+**Not built here — bundled copies of externally-provided libraries:**
+
+| Library | Origin |
+|---|---|
+| `libQt6*.so.6` (11 files) | Built by this repo's separate **Qt6** sub-build (`Qt6/build.sh`), not by paraview-superbuild itself — a different build pipeline with its own update cadence. |
+| `libpython3.12.so.1.0` | Direct copy of the TACC `python/3.12.11` module's own library — `python3.cmake` is hardcoded `MUST_USE_SYSTEM`, it never builds Python from source. |
+| 7 XCB/xkbcommon libs | Deliberately `rpm2cpio`-extracted by `setup_deps.sh` — already covered above, intentional. |
+
+**Why this matters for packaging:** these aren't reproducible from this repo's own build
+machinery — they're frozen snapshots of whatever TACC module/toolchain version happened
+to be active on the build box at build time (`python/3.12.11`, `gcc/13.2.0`'s bundled
+libs). Fine for the portability goal (that's the point of bundling), but two follow-ups
+worth doing before shipping:
+
+1. Record which module versions these came from somewhere in the RPM spec/changelog,
+   since rebuilding against a different `python`/`gcc` module would silently change
+   what's bundled without any corresponding version bump in this repo's own history.
+2. These won't get upstream security patches the way a real module dependency would —
+   worth a line in the module's help text or packaging notes, same spirit as the XCB
+   caveat above.
+
+---
+
+## Required fixes before packaging: two RPATH problems, both handled by `prep_for_rpm.sh`
+
+**1. Vestigial absolute RPATH.** 9 files — `paraview-install/bin/paraview` plus 8
+Qt-consuming libs (`libpqApplicationComponents`, `libpqComponents`, `libpqCore`,
+`libpqPython`, `libpqWidgets`, `libvtkGUISupportQt`,
+`libvtkPVIncubatorCAVEInteractionStyles`, `libvtkqttesting`) — carry a **leftover
+absolute RUNPATH/RPATH entry** pointing at the original build tree's `qt6/lib` (e.g.
+`/work2/.../build/stampede3/qt6/lib`), left over from linking against Qt before it got
+bundled. Harmless as long as (2) below is also fixed (the bundled copies in
+`$ORIGIN`/`$ORIGIN/../lib` resolve first), but it's dead weight that silently ties the
+tarball to that Lustre path still existing.
+
+**2. Missing RPATH entirely, on a handful of foundational bundled libraries.**
+Confirmed via an actual relocation test (copy `paraview-install` to a fresh path, run
+with `env -i` — no modules, no `LD_LIBRARY_PATH` — and `ldd` every file): `libnetcdf`,
+`libbz2`, `libszip`, `liblzma`, and the compiler-runtime/XCB libs
+(`libstdc++`/`libgcc_s`/`libssp`, the 7 XCB/xkbcommon libs) had **no RPATH at all**.
+Since `DT_RUNPATH` isn't transitive, this doesn't just break those libraries — it
+breaks *everything downstream of them*, including `paraview`/`pvpython`/`pvbatch`/
+`pvserver`/`pvdataserver`/`pvrenderserver` themselves, the moment `LD_LIBRARY_PATH`
+isn't set. It only worked in the dev workflow because `set.env` happens to set
+`LD_LIBRARY_PATH`. Same bug, same fix, confirmed independently on VisIt's install
+(`libvisitcommon`/bundled-Python/bundled-Qt6Core) — VisIt has no packaging script yet
+to carry the fix; see `Visit/RPM-PACKAGING-NOTES.md`.
+
+Both are fixed by `clean_rpaths()` in `prep_for_rpm.sh` — strips any `/work`-containing
+entry, then backfills a correctly-depth-computed `$ORIGIN`-relative path to `lib/` on
+any file left with no `$ORIGIN` entry (preserving other legitimate absolute entries,
+e.g. site MPI, untouched):
 
 ```bash
 find "$RPM_BUILD_ROOT/%{INSTALL_DIR}" -type f \( -perm -u+x -o -name '*.so*' \) | while read -r f; do
     rp=$(patchelf --print-rpath "$f" 2>/dev/null) || continue
-    [[ "$rp" == *"/work"* ]] || continue
-    newrp=$(echo "$rp" | tr ':' '\n' | grep -v '^/work' | paste -sd: -)
-    patchelf --set-rpath "$newrp" "$f"
+    if [[ "$rp" == *"/work"* ]]; then
+        rp=$(echo "$rp" | tr ':' '\n' | grep -v '^/work' | paste -sd: -)
+        patchelf --set-rpath "$rp" "$f"
+    fi
+    if [[ "$rp" != *'$ORIGIN'* ]]; then
+        reldir="${f#$RPM_BUILD_ROOT/%{INSTALL_DIR}/}"; reldir="${reldir%/*}"
+        depth=$(echo "$reldir" | awk -F/ '{print NF}')
+        up=""; for ((i = 0; i < depth; i++)); do up="../$up"; done
+        newrp="\$ORIGIN:\$ORIGIN/${up}lib"
+        [[ -n "$rp" ]] && newrp="$newrp:$rp"
+        patchelf --set-rpath "$newrp" "$f"
+    fi
 done
 ```
 
-Scans rather than hardcodes the 9 filenames, so it stays correct if a future ParaView
-version changes which files link against Qt. Needs `patchelf` on the RPM-build box —
-either the system's, or the one already built for ls6 at `sources/ls6/tools/bin/patchelf`.
+Re-verified end-to-end after the fix: extracted the resulting tarball to a fresh path
+and re-ran the same `env -i` + `ldd` test — 0 of 682 ELF files broken, with *no*
+environment setup needed at all (everything actually required is genuinely bundled).
+Needs `patchelf` on the RPM-build box — either the system's, or the one already built
+for ls6 at `sources/ls6/tools/bin/patchelf`.
 
 ---
 
 ## Modulefile: don't set `LD_LIBRARY_PATH`
+
+**This is only safe because of the RPATH backfill fix above.** Before that fix,
+`libnetcdf`/`libbz2`/etc. had no RPATH at all and relied entirely on
+`LD_LIBRARY_PATH` — dropping it from the modulefile would have broken ParaView
+outright. With the backfill in place, every bundled library resolves its own
+dependencies via `$ORIGIN` regardless of `LD_LIBRARY_PATH`, so the advice below holds.
 
 All the current spec files' modulefile templates do:
 

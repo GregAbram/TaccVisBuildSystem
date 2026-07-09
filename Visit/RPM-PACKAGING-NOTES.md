@@ -3,9 +3,13 @@
 No RPM spec files exist for VisIt yet. This is a checklist of what to verify before
 writing one, carried over from a relocatability investigation done against
 [TaccParaviewBuildSystem](../PV-superbuild/TaccParaviewBuildSystem)'s completed
-builds (see its `RPM-PACKAGING-NOTES.md`) — same methodology should apply here, but
-**none of it has actually been checked against a completed VisIt install tree yet.**
-Do that before assuming any of this holds.
+builds (see its `RPM-PACKAGING-NOTES.md`) — same methodology should apply here.
+
+**Update (2026-07-09): point 1 below has now actually been checked**, against
+Stampede3's completed `build/stampede3/install/3.5.0/linux-x86_64`. Short version:
+relocatable, but hit the identical bug ParaView had — see the new section below.
+Points 2–4 are still open (not re-verified as part of this pass; the Frontera
+cross-repo Qt dependency in particular still needs its own check).
 
 ---
 
@@ -20,15 +24,51 @@ inside `rpmbuild`.
 
 ## Before trusting that approach, check:
 
-**1. Is VisIt's own install tree actually relocatable?** Run the same check TPBS got:
-`readelf -d` on `build/{system}/install/bin/visit` and a sample of
-`build/{system}/install/lib/*.so*` — look for `RUNPATH`/`RPATH` and whether it's
-`$ORIGIN`-relative or has absolute build-tree paths baked in. VisIt uses CPack for
-packaging (see the `xcbglintegrations` stub workaround in `visit.bld`, which exists
-specifically because CPack's install step is picky about that directory existing) —
-whether CPack's own bundling logic mirrors ParaView superbuild's `fixup_bundle.py`
-path-prefix rule, or behaves differently, hasn't been checked. Don't assume it's the
-same; verify.
+**1. Is VisIt's own install tree actually relocatable? — CHECKED (2026-07-09),
+against Stampede3's build/stampede3/install/3.5.0/linux-x86_64:**
+
+Ran a real relocation test: copied the install tree to a fresh, differently-named
+path (reproducing the exact `install/bin` + `install/<version>/bin` +
+`install/<version>/linux-x86_64` + `install/current` symlink layout the launcher
+script expects — flattening any of that breaks `bin/visit`'s own version detection),
+then exercised it with `env -i` (no modules, no `LD_LIBRARY_PATH`) plus `ldd` on
+every ELF file.
+
+**Found the identical bug ParaView had:** a handful of foundational bundled
+libraries — `libvisitcommon.so`, VisIt's own bundled `libpython3.13.so.1.0`, and its
+own bundled `libQt6Core.so.6` — had **no RPATH at all**. Since `DT_RUNPATH` isn't
+transitive, this cascaded to 998 of 1029 ELF files once genuinely isolated from
+`LD_LIBRARY_PATH`. CPack's bundling here does *not* mirror `fixup_bundle.py`'s
+behavior closely enough to avoid this — same failure mode, different packaging tool.
+
+**Fix (verified working, not yet applied anywhere — see below):** for every file with
+no `$ORIGIN` entry in its RPATH, backfill one pointing at `lib/` (computed per-file
+relative depth, since VisIt nests plugins several directories deep — e.g.
+`plugins/databases/foo.so` needs `$ORIGIN/../../lib`), while preserving legitimate
+absolute entries already present (MPI, gcc). After the fix: 0 of 1226 ELF files
+broken, given only the same externally-provided dependencies ParaView/Qt6 also need
+(gcc's `libssp.so.0`, MKL for numpy, the promoted Qt6 + its XCB deps, MPI) — all
+expected, matching the module-composition design. Then did a full functional test
+through the actual `bin/visit` launcher (not just the raw binaries): it self-located
+from the new path, spawned `cli3.5.0`/`viewer3.5.0`, they connected over their
+client/server socket, and `Version()` correctly returned `'3.5.0'`.
+
+**Not yet applied to this repo — VisIt has no `prep_for_rpm.sh`.** ParaView's
+`prep_for_rpm.sh`/`clean_rpaths()` (see `Paraview/RPM-PACKAGING-NOTES.md`, "Required
+fixes before packaging") now does exactly this backfill and has been verified against
+a real ParaView tarball. Once VisIt gets its own packaging script, port that same
+`clean_rpaths()` function over — the logic isn't ParaView-specific, it just needs the
+right `dir`/`lib` root passed in (VisIt's layout adds one extra nesting level per
+version, so double-check the relative-depth math against VisIt's actual tree rather
+than assuming ParaView's is identical).
+
+One loose end, low priority: `libOSMesa.so.8.0.0`'s own lookup of `libglapi.so.0`
+(which lives in sibling `lib/mesagl/`/`lib/osmesa/` subdirs, not `lib/` itself) isn't
+covered by the `$ORIGIN`-to-`lib/` backfill — only the `osmesatest_par`/`_ser`
+diagnostic binaries hit this in the bare-env test. Per VTK/NOTES.md, VTK resolves
+`libOSMesa.so` via `dlopen` at runtime, not a static link, and `set.env` already adds
+the right subdir to `LD_LIBRARY_PATH`, so this is very likely a non-issue in real
+usage — flagged rather than treated as confirmed-broken.
 
 **2. Frontera specifically — the cross-repo Qt dependency.** `frontera/visit.bld` sets
 `EXTERNAL_QT_DIR` to **TPBS's** `build/frontera/qt6` (Qt 6.8.3) and patches `bv_qt.sh`

@@ -53,16 +53,42 @@ command -v patchelf >/dev/null 2>&1 || {
 mkdir -p "$OUTDIR" "$STAGE_ROOT"
 
 # clean_rpaths DIR — strip any RUNPATH/RPATH entry containing "/work" from every
-# ELF file under DIR, leaving other absolute entries (e.g. site MPI) untouched.
+# ELF file under DIR (leaving other absolute entries, e.g. site MPI, untouched),
+# then backfill a $ORIGIN-relative path to DIR/lib on any file left with no
+# $ORIGIN entry at all. The backfill matters because fixup_bundle.unix.py only
+# rewrites entries that were already absolute-and-under-the-build-tree — a
+# handful of bundled libraries end up with NO rpath at all (confirmed via an
+# actual relocation test: paraview-install's libnetcdf/libbz2/libszip/liblzma
+# chain, which — since RUNPATH isn't transitive — silently broke every binary
+# depending on it, including paraview/pvpython/pvbatch/pvserver themselves, the
+# moment LD_LIBRARY_PATH wasn't set. Confirmed fixed the same way for VisIt's
+# libvisitcommon/bundled-python/bundled-Qt6Core, though VisIt has no packaging
+# script yet to carry the fix — see Visit/RPM-PACKAGING-NOTES.md).
 clean_rpaths() {
-    local dir="$1" f rp newrp
+    local dir="$1" f rp newrp kept reldir depth up i
     find "$dir" -type f \( -perm -u+x -o -name '*.so*' \) 2>/dev/null | while read -r f; do
         rp=$(patchelf --print-rpath "$f" 2>/dev/null) || continue
-        [[ "$rp" == *"/work"* ]] || continue
-        newrp=$(echo "$rp" | tr ':' '\n' | grep -v '^/work' | paste -sd: -)
-        echo "    stripped /work entry: ${f#$dir/}"
-        patchelf --set-rpath "$newrp" "$f" 2>/dev/null || \
-            echo "    WARNING: could not set rpath on $f"
+
+        if [[ "$rp" == *"/work"* ]]; then
+            rp=$(echo "$rp" | tr ':' '\n' | grep -v '^/work' | paste -sd: -)
+            echo "    stripped /work entry: ${f#$dir/}"
+            patchelf --set-rpath "$rp" "$f" 2>/dev/null || \
+                echo "    WARNING: could not set rpath on $f"
+        fi
+
+        if [[ "$rp" != *'$ORIGIN'* ]]; then
+            reldir="${f%/*}"
+            reldir="${reldir#$dir/}"
+            depth=$(echo "$reldir" | awk -F/ '{print NF}')
+            up=""
+            for ((i = 0; i < depth; i++)); do up="../$up"; done
+            kept="$rp"
+            newrp="\$ORIGIN:\$ORIGIN/${up}lib"
+            [[ -n "$kept" ]] && newrp="$newrp:$kept"
+            echo "    backfilled \$ORIGIN (had no \$ORIGIN entry): ${f#$dir/}"
+            patchelf --set-rpath "$newrp" "$f" 2>/dev/null || \
+                echo "    WARNING: could not set rpath on $f"
+        fi
     done
 }
 
