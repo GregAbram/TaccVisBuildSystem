@@ -16,8 +16,14 @@
 
 set -uo pipefail
 
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$HERE"
+# NOTE: don't use $BASH_SOURCE/dirname "$0" here -- sbatch copies the
+# submitted script's content into a per-job spool file and runs that copy,
+# not the original file, so self-location tricks resolve to a bogus
+# temporary path instead of the repo. $SLURM_SUBMIT_DIR is what SLURM sets
+# for exactly this purpose: the directory `sbatch` was actually invoked
+# from. Confirmed this was the bug -- vista run failed with "build.sh: No
+# such file or directory" because cd landed in the spool location instead.
+cd "$SLURM_SUBMIT_DIR" || { echo "[build.slurm] ERROR: cd to SLURM_SUBMIT_DIR ($SLURM_SUBMIT_DIR) failed"; exit 1; }
 
 # build.sh auto-detects SYSTEM from hostname, which is reliable on the login
 # nodes this was tested from but hasn't been confirmed identical on every
