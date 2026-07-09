@@ -62,8 +62,8 @@ export PATH="$ISPC_DIR/bin:$PATH"
 
 # Patch superbuild source for aarch64 ispc/ospray (idempotent)
 python3 "$HERE/../patch-ispc-aarch64.py" "$SRC"
-bash "$HERE/../patch-wslink-project.sh" "$SRC"
-bash "$HERE/../patch-cmake-policy-minimum.sh" "$SRC"
+bash "$TREE/patch-wslink-project.sh" "$SRC"
+bash "$TREE/patch-cmake-policy-minimum.sh" "$SRC"
 
 export PKG_CONFIG_PATH="$DEPSDIR/lib64/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 export LD_LIBRARY_PATH="$DEPSDIR/lib64:$QT6DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
@@ -93,12 +93,14 @@ cmake "$SRC" \
   -DENABLE_netcdf=ON \
   -DENABLE_paraviewweb=ON \
   -DENABLE_pythonwslinkasync=ON \
+  -Dparaview_additional_python_modules=wslink \
   -DENABLE_cuda=ON \
   -DUSE_NONFREE_COMPONENTS=ON \
   -DENABLE_visrtx=OFF \
   -DENABLE_nvidiamdl=OFF \
   -DENABLE_nvidiaoptix=OFF \
   -DENABLE_ospray=ON \
+  -Dparaview_SOURCE_SELECTION=6.1.1 \
   -DENABLE_embree=ON \
   -DENABLE_ispc=ON \
   -Dospray_SOURCE_SELECTION=2.12.0 \
@@ -111,3 +113,5 @@ cmake "$SRC" \
   -DISPC_EXECUTABLE=${ISPC}"
 
 make -j10 install
+
+bash "$TREE/patch-protocols-py.sh" "$PVDIR"

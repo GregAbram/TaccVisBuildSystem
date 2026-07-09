@@ -94,6 +94,7 @@ cmake "$SRC" \
   -DQt6_DIR="$QT6DIR/lib/cmake/Qt6" \
   -DENABLE_mpi=OFF \
   -DENABLE_ospray=ON \
+  -Dparaview_SOURCE_SELECTION=6.1.1 \
   -DENABLE_ispc=ON \
   -DENABLE_embree=ON \
   -DENABLE_openimagedenoise=ON \
@@ -102,7 +103,10 @@ cmake "$SRC" \
   -DENABLE_netcdf=ON \
   -DENABLE_paraviewweb=ON \
   -DENABLE_pythonwslinkasync=ON \
+  -Dparaview_additional_python_modules=wslink \
   -DPARAVIEW_EXTRA_CMAKE_ARGUMENTS="-DVTK_MODULE_ENABLE_VTK_GUISupportQtHelp=NO" \
   2>&1 | tee cfg.out
 
 make -j10 install 2>&1 | tee mk.out
+
+bash "$TREE/patch-protocols-py.sh" "$PVDIR"
