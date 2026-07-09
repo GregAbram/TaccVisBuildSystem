@@ -1,15 +1,22 @@
 #!/bin/bash
 #SBATCH -J tvbs-build
-#SBATCH -o build-%j.out
+#SBATCH -o build-%x-%j.out
+#SBATCH -e build-%x-%j.err
 #SBATCH -N 1
 #SBATCH -n 1
-#SBATCH -t 12:00:00
-# Queue, and account if your allocation needs one, are passed at submit time
-# so this one script is identical across all four systems:
-#   sbatch -p <queue> [-A <account>] build.slurm [app]
+#SBATCH -t 24:00:00
+# Queue, account (if your allocation needs one), and a system-tagged job
+# name for the output/error filenames are all passed at submit time so this
+# one script is identical across all four systems:
+#   sbatch -p <queue> [-A <account>] -J <system> build.slurm [app]
+# -J matters beyond cosmetics here: %x in -o/-e below expands to whatever
+# job name was set, and #SBATCH directives are parsed by sbatch before the
+# script runs, so they can't read $SYSTEM or any other shell variable --
+# -J is the only way to get the system name into the log filenames.
+# Without -J, logs default to build-tvbs-build-<jobid>.{out,err}.
 #
 # build.sh's own state tracking (build/$SYSTEM/<variant>.state) makes this
-# safely re-submittable if a build doesn't finish inside the 12h limit --
+# safely re-submittable if a build doesn't finish inside the 24h limit --
 # already-"done" variants are skipped on the next run, no -c needed. A
 # variant that was mid-build when the walltime hit gets redone from
 # `make`'s own incremental object-file state, not from scratch.
