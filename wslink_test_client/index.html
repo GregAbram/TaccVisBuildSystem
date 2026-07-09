@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<!--
+  Minimal wslink client for test_paraviewweb.py's SmokeTestServer.
+
+  Not a general ParaViewWeb client -- it only speaks the exact subset of the
+  protocol SmokeTestServer registers (ParaViewWebMouseHandler,
+  ParaViewWebViewPort, ParaViewWebPublishImageDelivery). Written directly
+  against the installed wslink/paraview.web.protocols Python source, not
+  against any bundled JS client library (none of the ones this ParaView
+  build ships -- e.g. ParaViewGlance -- speak this particular protocol).
+
+  Usage: point wslink's --content flag at this file's directory, e.g.
+
+    pvpython test_paraviewweb.py --port 8080 \
+        --content /work2/01249/gda/TaccVisBuildSystem/wslink_test_client
+
+  then browse to the tunneled host:port. The auth key below must match
+  SmokeTestServer.authKey in test_paraviewweb.py (currently "wslink-secret").
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<title>wslink smoke test</title>
+<style>
+  body { font-family: sans-serif; background: #222; color: #ddd; margin: 0; padding: 1em; }
+  #view { background: #444; display: block; margin-top: 1em; cursor: grab; }
+  #view:active { cursor: grabbing; }
+  #log { white-space: pre-wrap; font-family: monospace; font-size: 12px; color: #8f8;
+         background: #111; padding: 0.5em; height: 10em; overflow-y: auto; }
+  .err { color: #f88; }
+</style>
+</head>
+<body>
+<h3>wslink smoke test client</h3>
+<div id="status">connecting...</div>
+<canvas id="view" width="800" height="800"></canvas>
+<div id="log"></div>
+
+<script>
+const AUTH_KEY = "wslink-secret";   // must match SmokeTestServer.authKey
+const WS_ENDPOINT = "ws";           // wslink server.py default --ws-endpoint
+
+const statusEl = document.getElementById("status");
+const logEl = document.getElementById("log");
+const canvas = document.getElementById("view");
+const ctx = canvas.getContext("2d");
+
+function log(msg, isErr) {
+    const line = document.createElement("div");
+    if (isErr) line.className = "err";
+    line.textContent = new Date().toISOString().substr(11, 8) + "  " + msg;
+    logEl.appendChild(line);
+    logEl.scrollTop = logEl.scrollHeight;
+}
+
+function setStatus(msg) { statusEl.textContent = msg; }
+
+// -- wslink wire protocol -----------------------------------------------
+// Binary attachments arrive as: a text frame
+//   {"wslink":"1.0","method":"wslink.binary.attachment","args":[key]}
+// immediately followed by a raw binary frame holding that attachment's
+// bytes. A later message (RPC result or publish) references the same
+// attachment only by its key string (e.g. "wslink_bin0") inside its JSON
+// payload -- see wslink/protocol.py's sendWrappedMessage/findAttachments.
+
+let ws = null;
+let rpcCounter = 0;
+let pendingAttachmentKey = null;
+const attachments = {};      // key -> ArrayBuffer
+let viewId = null;           // real view id, learned once we get our first frame
+
+function nextRpcId() { return "rpc:" + (rpcCounter++); }
+
+function sendRpc(method, args) {
+    const id = nextRpcId();
+    ws.send(JSON.stringify({ wslink: "1.0", id, method, args: args || [] }));
+    return id;
+}
+
+function connect() {
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const url = proto + "//" + location.host + "/" + WS_ENDPOINT;
+    log("connecting to " + url);
+    ws = new WebSocket(url);
+    ws.binaryType = "arraybuffer";
+
+    ws.onopen = () => {
+        log("socket open, sending wslink.hello");
+        setStatus("authenticating...");
+        ws.send(JSON.stringify({
+            wslink: "1.0",
+            id: "system:0",
+            method: "wslink.hello",
+            args: [{ secret: AUTH_KEY }],
+        }));
+    };
+
+    ws.onclose = (ev) => {
+        setStatus("disconnected (code " + ev.code + ")");
+        log("socket closed: " + ev.code + " " + ev.reason, true);
+    };
+
+    ws.onerror = () => {
+        log("socket error", true);
+    };
+
+    ws.onmessage = (ev) => {
+        if (ev.data instanceof ArrayBuffer) {
+            if (pendingAttachmentKey) {
+                attachments[pendingAttachmentKey] = ev.data;
+                pendingAttachmentKey = null;
+            } else {
+                log("unexpected binary frame with no pending attachment key", true);
+            }
+            return;
+        }
+
+        let msg;
+        try {
+            msg = JSON.parse(ev.data);
+        } catch (e) {
+            log("non-JSON text frame: " + ev.data, true);
+            return;
+        }
+
+        if (msg.method === "wslink.binary.attachment") {
+            pendingAttachmentKey = msg.args[0];
+            return;
+        }
+
+        if (msg.error) {
+            log("error on id=" + msg.id + ": " + JSON.stringify(msg.error), true);
+            return;
+        }
+
+        if (msg.id === "system:0") {
+            log("authenticated, clientID=" + msg.result.clientID);
+            setStatus("authenticated, requesting first frame...");
+            // Registering the observer also triggers an immediate render+push.
+            sendRpc("viewport.image.push.observer.add", ["-1"]);
+            return;
+        }
+
+        if (typeof msg.id === "string" && msg.id.indexOf("viewport.image.push.subscription") === 0
+            || (msg.result && "image" in msg.result && "stale" in msg.result)) {
+            handleImage(msg.result);
+            return;
+        }
+
+        // viewport.image.push.observer.add's own RPC reply
+        if (msg.result && msg.result.viewId) {
+            viewId = msg.result.viewId;
+            log("observer added, viewId=" + viewId);
+        }
+    };
+}
+
+function handleImage(result) {
+    const key = result.image;
+    const data = attachments[key];
+    if (!data) {
+        log("image reply referenced unknown attachment key " + key, true);
+        return;
+    }
+    delete attachments[key];
+    if (result.id) viewId = result.id;
+
+    const blob = new Blob([data], { type: "image/jpeg" });
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+        if (canvas.width !== img.width || canvas.height !== img.height) {
+            canvas.width = img.width;
+            canvas.height = img.height;
+        }
+        ctx.drawImage(img, 0, 0);
+        URL.revokeObjectURL(url);
+        setStatus("connected -- frame " + (result.mtime || "") + " (" + img.width + "x" + img.height + ")");
+    };
+    img.src = url;
+}
+
+// -- basic mouse-drag orbit, bonus on top of the render smoke test ------
+
+function sendMouseEvent(x, y, action, buttons) {
+    if (!viewId) return;
+    const rect = canvas.getBoundingClientRect();
+    sendRpc("viewport.mouse.interaction", [{
+        view: viewId,
+        action: action,
+        x: (x - rect.left) / rect.width,
+        y: 1.0 - (y - rect.top) / rect.height,
+        buttonLeft: !!(buttons & 1),
+        buttonMiddle: !!(buttons & 4),
+        buttonRight: !!(buttons & 2),
+        shiftKey: false, ctrlKey: false, altKey: false, metaKey: false,
+        charCode: "0",
+    }]);
+    sendRpc("viewport.image.push", [{ view: viewId }]);
+}
+
+let dragging = false;
+canvas.addEventListener("mousedown", (e) => { dragging = true; sendMouseEvent(e.clientX, e.clientY, "down", e.buttons); });
+window.addEventListener("mouseup", (e) => { if (dragging) { dragging = false; sendMouseEvent(e.clientX, e.clientY, "up", e.buttons); } });
+window.addEventListener("mousemove", (e) => { if (dragging) sendMouseEvent(e.clientX, e.clientY, "move", e.buttons); });
+
+connect();
+</script>
+</body>
+</html>
