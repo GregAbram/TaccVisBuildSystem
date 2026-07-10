@@ -88,6 +88,30 @@ write_module() {
             echo '[[ -d "$MESA_SIBLING/llvm/lib" ]] && export LD_LIBRARY_PATH="$MESA_SIBLING/llvm/lib:$LD_LIBRARY_PATH"'
             echo 'unset MESA_SIBLING'
         fi
+        if [[ "$app" == "qt6" ]]; then
+            # paraview/vtk/visit all *require* this qt6 module (source it
+            # first, see needs_qt6 above) rather than duplicating their own
+            # copy of this block, so fixing it once here covers all three.
+            echo
+            echo "# Promoted Qt6's xcb platform plugin (libQt6XcbQpa.so) needs several"
+            echo "# xcb-util libraries (libxcb-cursor, -icccm, -image, -keysyms,"
+            echo "# -render-util) that aren't standard OS packages on $system --"
+            echo "# fetched by Qt6's own setup_deps.sh from AppStream/EPEL just to"
+            echo "# build the xcb plugin, but never bundled into qt6/ itself."
+            echo "# Stopgap until whatever RPM ships this install Requires: the real"
+            echo "# packages (see Qt6/$system/setup_deps.sh for the exact RPM names)"
+            echo "# and this dir/block can just be deleted."
+            echo "QT6_DEPS_LIB=\"\$$here_var/../../../Qt6/sources/$system/deps/usr/lib64\""
+            echo '[[ -d "$QT6_DEPS_LIB" ]] && export LD_LIBRARY_PATH="$QT6_DEPS_LIB:$LD_LIBRARY_PATH"'
+            echo 'unset QT6_DEPS_LIB'
+
+            local fontdir
+            fontdir="$(sed -n 's/^export QT_QPA_FONTDIR=//p' "$HERE/Qt6/$system/$system.env" 2>/dev/null | head -1)"
+            if [[ -n "$fontdir" ]]; then
+                echo
+                echo "export QT_QPA_FONTDIR=$fontdir"
+            fi
+        fi
         echo
         echo "echo \"[$app.sh] Added: $app (\$$here_var)\""
         echo

@@ -19,6 +19,20 @@ elif [[ -d "$_TVBS_HERE_QT6/lib64" ]]; then
     export LD_LIBRARY_PATH="$_TVBS_HERE_QT6/lib64:$LD_LIBRARY_PATH"
 fi
 
+# Promoted Qt6's xcb platform plugin (libQt6XcbQpa.so) needs several
+# xcb-util libraries (libxcb-cursor, -icccm, -image, -keysyms,
+# -render-util) that aren't standard OS packages on stampede3 --
+# fetched by Qt6's own setup_deps.sh from AppStream/EPEL just to
+# build the xcb plugin, but never bundled into qt6/ itself.
+# Stopgap until whatever RPM ships this install Requires: the real
+# packages (see Qt6/stampede3/setup_deps.sh for the exact RPM names)
+# and this dir/block can just be deleted.
+QT6_DEPS_LIB="$_TVBS_HERE_QT6/../../../Qt6/sources/stampede3/deps/usr/lib64"
+[[ -d "$QT6_DEPS_LIB" ]] && export LD_LIBRARY_PATH="$QT6_DEPS_LIB:$LD_LIBRARY_PATH"
+unset QT6_DEPS_LIB
+
+export QT_QPA_FONTDIR=/usr/share/fonts/dejavu-sans-fonts
+
 echo "[qt6.sh] Added: qt6 ($_TVBS_HERE_QT6)"
 
 export TVBS_STAGE_QT6=1
