@@ -2,3 +2,7 @@ build/
 sources/
 *.out
 *.log
+
+# prep_for_rpm.sh output — regenerate via that script, never committed
+rpm-stage/
+rpm-tarballs/

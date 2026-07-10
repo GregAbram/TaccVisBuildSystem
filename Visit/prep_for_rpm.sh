@@ -1,0 +1,136 @@
+#!/bin/bash
+# prep_for_rpm.sh — Package a completed VisIt install tree as an RPM-ready
+# Source tarball.
+#
+# Ports Paraview/prep_for_rpm.sh's clean_rpaths() fix — see
+# RPM-PACKAGING-NOTES.md, point 1 ("CHECKED 2026-07-09") for the relocation
+# test this relies on: VisIt hits the identical missing-RPATH bug ParaView
+# had (libvisitcommon.so, VisIt's bundled libpython3.13.so.1.0, bundled
+# libQt6Core.so.6 — no RPATH at all, cascading to 998/1029 ELF files once
+# isolated from LD_LIBRARY_PATH). Same fix, adjusted depth math: VisIt
+# nests one level deeper than ParaView (install/<version>/linux-x86_64/...
+# vs. a flat paraview-install/...), and plugins go several directories
+# deeper still (e.g. plugins/databases/foo.so needs $ORIGIN/../../lib).
+#
+# What this does:
+#   1. Copies the completed install/ tree to a scratch staging dir under
+#      this repo (cp -a preserves the install/current -> <version> symlink
+#      and the install/bin + install/<version>/{bin,linux-x86_64} layout
+#      bin/visit's own version detection needs — do not flatten this).
+#   2. Runs clean_rpaths() against install/<version>/linux-x86_64/ specifically
+#      (where lib/ actually lives), not the whole staged tree.
+#   3. Tars the cleaned copy into rpm-tarballs/visit-install-{system}.tar.gz.
+#
+# NOT handled here yet (see RPM-PACKAGING-NOTES.md):
+#   - Frontera's cross-repo Qt dependency (point 2) — untested, may need
+#     different handling. This script works as-is for ls6/stampede3/vista,
+#     which build their own bundled Qt in-tree.
+#
+# Usage: bash prep_for_rpm.sh
+#        SYSTEM=<name> bash prep_for_rpm.sh
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BUILD="$HERE/build"
+STAGE_ROOT="$HERE/rpm-stage"
+OUTDIR="$HERE/rpm-tarballs"
+
+# ── Detect system ────────────────────────────────────────────────────────────
+if [[ -z "${SYSTEM:-}" ]]; then
+    HN=$(hostname -f 2>/dev/null || hostname)
+    if   echo "$HN" | grep -qi frontera;  then SYSTEM=frontera
+    elif echo "$HN" | grep -qi ls6;       then SYSTEM=ls6
+    elif echo "$HN" | grep -qi stampede3; then SYSTEM=stampede3
+    elif echo "$HN" | grep -qi vista;     then SYSTEM=vista
+    else echo "ERROR: could not detect TACC system from hostname '$HN'; set SYSTEM=<name>"; exit 1
+    fi
+fi
+B="$BUILD/$SYSTEM"
+echo "[prep_for_rpm] system: $SYSTEM"
+echo "[prep_for_rpm] build dir: $B"
+
+if [[ "$SYSTEM" == "frontera" ]]; then
+    echo "WARNING: Frontera's VisIt links against TPBS's Qt6, not a bundled"
+    echo "         copy — see RPM-PACKAGING-NOTES.md point 2. Untested here."
+fi
+
+command -v patchelf >/dev/null 2>&1 || {
+    echo "ERROR: patchelf not found in PATH."
+    echo "  ls6 has one built at ../Paraview/sources/ls6/tools/bin/patchelf — add it to PATH,"
+    echo "  or use the system patchelf if one is available on $SYSTEM."
+    exit 1
+}
+
+mkdir -p "$OUTDIR" "$STAGE_ROOT"
+
+# clean_rpaths DIR — same as Paraview/prep_for_rpm.sh's, ported verbatim.
+# Called against install/<version>/linux-x86_64 specifically (see below),
+# so relative-depth math is computed against that root, matching where
+# lib/ actually lives.
+clean_rpaths() {
+    local dir="$1" f rp newrp kept reldir depth up i
+    find "$dir" -type f \( -perm -u+x -o -name '*.so*' \) 2>/dev/null | while read -r f; do
+        rp=$(patchelf --print-rpath "$f" 2>/dev/null) || continue
+
+        if [[ "$rp" == *"/work"* ]]; then
+            rp=$(echo "$rp" | tr ':' '\n' | { grep -v '^/work' || true; } | paste -sd: -)
+            echo "    stripped /work entry: ${f#$dir/}"
+            patchelf --set-rpath "$rp" "$f" 2>/dev/null || \
+                echo "    WARNING: could not set rpath on $f"
+        fi
+
+        if [[ "$rp" != *'$ORIGIN'* ]]; then
+            reldir="${f%/*}"
+            reldir="${reldir#$dir/}"
+            depth=$(echo "$reldir" | awk -F/ '{print NF}')
+            up=""
+            for ((i = 0; i < depth; i++)); do up="../$up"; done
+            kept="$rp"
+            newrp="\$ORIGIN:\$ORIGIN/${up}lib"
+            [[ -n "$kept" ]] && newrp="$newrp:$kept"
+            echo "    backfilled \$ORIGIN (had no \$ORIGIN entry): ${f#$dir/}"
+            patchelf --set-rpath "$newrp" "$f" 2>/dev/null || \
+                echo "    WARNING: could not set rpath on $f"
+        fi
+    done
+}
+
+SRCDIR="$B/install"
+SENTINEL="$SRCDIR/bin/visit"
+if [[ ! -e "$SENTINEL" ]]; then
+    echo "[prep_for_rpm] SKIP visit — not built yet ($SENTINEL not found)"
+    exit 0
+fi
+
+echo "[prep_for_rpm] === visit ==="
+STAGE="$STAGE_ROOT/install"
+rm -rf "$STAGE"
+
+echo "  staging $SRCDIR -> $STAGE"
+cp -a "$SRCDIR" "$STAGE"
+
+# Find the version dir the same way stage.sh does elsewhere in this repo —
+# don't hardcode "3.5.0", it's whatever build_visit actually produced.
+VERSION_DIR="$(basename "$(dirname "$(find "$STAGE" -maxdepth 2 -mindepth 2 -type d -name 'linux-x86_64' 2>/dev/null | head -1)")")"
+if [[ -z "$VERSION_DIR" || "$VERSION_DIR" == "." ]]; then
+    echo "ERROR: could not find <version>/linux-x86_64 under $STAGE"
+    exit 1
+fi
+echo "  version dir: $VERSION_DIR"
+
+echo "  stripping vestigial /work RPATH entries + backfilling \$ORIGIN..."
+clean_rpaths "$STAGE/$VERSION_DIR/linux-x86_64"
+
+OUT="$OUTDIR/visit-install-${SYSTEM}.tar.gz"
+echo "  tarring -> $OUT"
+tar -C "$STAGE_ROOT" -czf "$OUT" install
+
+rm -rf "$STAGE"
+echo "  done: $OUT ($(du -h "$OUT" | cut -f1))"
+
+echo ""
+echo "[prep_for_rpm] Output tarball in: $OUTDIR"
+ls -la "$OUTDIR"/visit-install-"${SYSTEM}".tar.gz 2>/dev/null || true
+echo ""
+echo "Drop this into your RPM build environment's SOURCES/ dir, renamed to"
+echo "whatever visit-tar.spec's Source0 tag expects."
