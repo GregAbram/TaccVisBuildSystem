@@ -208,16 +208,21 @@ QT6_PROMOTED="$TREE/../Qt6/build/stampede3/qt6"
     echo "[visit.bld]        run 'bash build.sh qt6' at the TaccVisBuildSystem root first"
     exit 1
 }
-if [[ -L "$QT_ARCH_DIR" ]]; then
+mkdir -p "$(dirname "$QT_ARCH_DIR")"
+# Relative, not absolute -- Visit/ and Qt6/ are always siblings under the
+# same TaccVisBuildSystem checkout, so a relative symlink survives the
+# whole tree being moved to a new location without needing a rebuild to
+# repair it (unlike an absolute target, which would dangle).
+QT6_PROMOTED_REL="$(realpath --relative-to="$(dirname "$QT_ARCH_DIR")" "$QT6_PROMOTED")"
+if [[ -L "$QT_ARCH_DIR" && "$(readlink "$QT_ARCH_DIR")" == "$QT6_PROMOTED_REL" ]]; then
     echo "[visit.bld] $QT_ARCH_DIR already symlinked to promoted Qt6."
 else
-    if [[ -e "$QT_ARCH_DIR" ]]; then
-        echo "[visit.bld] Removing stale $QT_ARCH_DIR (private build_visit Qt build)"
+    if [[ -e "$QT_ARCH_DIR" || -L "$QT_ARCH_DIR" ]]; then
+        echo "[visit.bld] Removing stale $QT_ARCH_DIR (private build_visit Qt build, or a dangling/outdated symlink)"
         rm -rf "$QT_ARCH_DIR"
     fi
-    mkdir -p "$(dirname "$QT_ARCH_DIR")"
-    ln -s "$QT6_PROMOTED" "$QT_ARCH_DIR"
-    echo "[visit.bld] Symlinked $QT_ARCH_DIR -> $QT6_PROMOTED"
+    ln -s "$QT6_PROMOTED_REL" "$QT_ARCH_DIR"
+    echo "[visit.bld] Symlinked $QT_ARCH_DIR -> $QT6_PROMOTED_REL"
 fi
 
 BUILD_VISIT="$BUILD/src/src/tools/dev/scripts/build_visit"
