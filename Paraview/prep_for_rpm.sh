@@ -70,7 +70,7 @@ clean_rpaths() {
         rp=$(patchelf --print-rpath "$f" 2>/dev/null) || continue
 
         if [[ "$rp" == *"/work"* ]]; then
-            rp=$(echo "$rp" | tr ':' '\n' | grep -v '^/work' | paste -sd: -)
+            rp=$(echo "$rp" | tr ':' '\n' | { grep -v '^/work' || true; } | paste -sd: -)
             echo "    stripped /work entry: ${f#$dir/}"
             patchelf --set-rpath "$rp" "$f" 2>/dev/null || \
                 echo "    WARNING: could not set rpath on $f"
