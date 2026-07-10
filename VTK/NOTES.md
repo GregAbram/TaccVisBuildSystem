@@ -262,8 +262,22 @@ re-run against these fixes yet.
    package via normal `find_package` resolution, never pre-seeding
    `JPEG_LIBRARY` the way vista's custom extraction needed to. Not yet
    checked whether the HDF5 fix itself is confirmed working end-to-end on
-   stampede3 (found via log inspection, not yet re-run). ls6/frontera still
+   stampede3 (found via log inspection, not yet re-run). Frontera still
    unchecked.
+
+   **ls6 hit the identical failure on an actual build (2026-07-10)** —
+   same `-lhdf5_hl-shared`/`-lhdf5-shared` shape, different module path
+   again (`/scratch/tacc/apps/gcc11_2/hdf5/1.14.6/lib`, confirmed via
+   `module load hdf5/1.14.6; echo $TACC_HDF5_LIB` on ls6 directly — could
+   not be derived from Stampede3, since neither `/home1/apps` nor
+   `/scratch/tacc/apps` are shared across TACC systems the way `/work`/
+   `/work2` are, despite superficially similar path structure). Same exact
+   SONAME versions as vista/stampede3 (`libhdf5.so.310.5.1`/
+   `libhdf5_hl.so.310.0.6`) despite the different toolchain prefix. Fixed
+   the same way in `ls6/setup_deps.sh`/`ls6/vtk/vtk.bld`/
+   `ls6/vtk-osmesa/vtko.bld`. **Not yet re-verified end-to-end** — fix
+   applied but ls6's build hadn't been rerun past this point as of this
+   writing.
 3. **`liblz4.so` was a dangling symlink on both vista and stampede3 (Rocky 9),
    discovered on a vista build past the HDF5 fix above (2026-07-07):**
    `make: *** No rule to make target '.../liblz4.so', needed by

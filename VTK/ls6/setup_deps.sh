@@ -72,6 +72,31 @@ else
     echo "[setup_deps] lz4 deps already present — skipping"
 fi
 
+# netCDF's own CMake package lists HDF5's un-namespaced target names
+# (hdf5-shared/hdf5_hl-shared — HDF5's own CMake package convention) in its
+# INTERFACE_LINK_LIBRARIES, but that exact target is never created in VTK's
+# build (VTK finds HDF5 through a different path, giving real absolute .so
+# paths directly). Result: a real link failure — "cannot find
+# -lhdf5_hl-shared"/"-lhdf5-shared" — even though the real hdf5 libraries
+# link fine by full path right next to it. Same issue and fix already
+# confirmed on vista/stampede3 (see their own setup_deps.sh); ls6 uses yet
+# another module path (gcc11_2 here, vs gcc14 on vista / gcc13 on
+# stampede3 — confirmed via `module load hdf5/1.14.6; echo
+# $TACC_HDF5_LIB` on ls6, 2026-07-10) but happens to have the exact same
+# hdf5/1.14.6 SONAME versions. These symlinks (+ the matching
+# -L$VTK_DEPSDIR/lib64 in ls6/vtk/vtk.bld and vtk-osmesa/vtko.bld) satisfy
+# the bogus reference without touching netCDF's or VTK's CMake internals.
+# Pinned to hdf5/1.14.6's actual installed filenames — update if that
+# module version ever changes.
+HDF5_LIB="/scratch/tacc/apps/gcc11_2/hdf5/1.14.6/lib"
+if [[ ! -L "$DEPSDIR/usr/lib64/libhdf5-shared.so" ]]; then
+    ln -sf "$HDF5_LIB/libhdf5.so.310.5.1" "$DEPSDIR/usr/lib64/libhdf5-shared.so"
+    ln -sf "$HDF5_LIB/libhdf5_hl.so.310.0.6" "$DEPSDIR/usr/lib64/libhdf5_hl-shared.so"
+    echo "[setup_deps] hdf5-shared compat symlinks created."
+else
+    echo "[setup_deps] hdf5-shared compat symlinks already present — skipping"
+fi
+
 cd "$TREE"
 
 # ── Shared VTK source (locked against concurrent setup_deps on other systems) ──
