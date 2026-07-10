@@ -4,6 +4,10 @@ build/
 # Downloaded sources — large, reproducible via setup_deps.sh
 sources/
 
+# prep_for_rpm.sh output — regenerate via that script, never committed
+rpm-stage/
+rpm-tarballs/
+
 # Log files that may land outside build/
 *.log
 *.out
