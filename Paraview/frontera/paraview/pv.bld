@@ -8,6 +8,12 @@ TREE="$(realpath "$(cd "$HERE/../.." && pwd)")"  # TaccParaviewBuildSystem/ (sym
 SOURCES="$TREE/sources"
 BUILD="$TREE/build/$SYSTEM"               # TaccParaviewBuildSystem/build/frontera/
 
+# ── nproc limiter ─────────────────────────────────────────────────────────
+mkdir -p /tmp/nproc-wrapper
+printf '#!/bin/bash\necho 32\n' > /tmp/nproc-wrapper/nproc
+chmod +x /tmp/nproc-wrapper/nproc
+export PATH=/tmp/nproc-wrapper:$PATH
+
 # ── SameFileError fix ──────────────────────────────────────────────────────
 mkdir -p /tmp/py-fixup
 cat > /tmp/py-fixup/sitecustomize.py <<'EOF'
