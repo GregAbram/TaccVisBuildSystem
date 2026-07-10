@@ -247,4 +247,116 @@ echo "[visit.bld] Starting build_visit..."
     --git \
     |& tee "$LOGDIR/build_visit.log"
 
+# TACC's own admin-installed VisIt module (/opt/apps/intel24/impi21/visit/
+# 3.4.2) ships a working parallel launch profile at
+# <prefix>/<version>/.visit/hosts/host_tacc_stampede3.xml -- confirmed
+# (2026-07-10) this is VisIt's own built-in "bundled default host profiles"
+# mechanism (visit_utils/host_profile.py's hosts() globs
+# $VISITHOME/.visit/hosts/*.xml at runtime), not a TACC hack, and it's not
+# upstream-shipped either (no tacc/ dir under resources/hosts/). Ship the
+# same thing here so every build of this repo gets a working parallel
+# profile out of the box instead of users hand-configuring one from
+# scratch. Content is TACC's own profile verbatim except "directory",
+# repointed at this build's own install prefix. Key points carried over:
+# launchMethod=ibrun (TACC's required Intel MPI/SLURM wrapper -- matches
+# what engine_par here is linked against, both intel/24.0 + impi/21.x), and
+# no partition/bank/timeLimit set, since this assumes launching from within
+# an existing SLURM allocation rather than submitting a new job.
+VISIT_VERSION_DIR="$(basename "$(dirname "$(find "$INSTALL" -maxdepth 2 -mindepth 2 -type d -name 'linux-x86_64' 2>/dev/null | head -1)")")"
+if [[ -n "$VISIT_VERSION_DIR" && "$VISIT_VERSION_DIR" != "." ]]; then
+    HOSTPROFILE_DIR="$INSTALL/$VISIT_VERSION_DIR/.visit/hosts"
+    mkdir -p "$HOSTPROFILE_DIR"
+    cat > "$HOSTPROFILE_DIR/host_tacc_stampede3.xml" <<EOF
+<?xml version="1.0"?>
+<Object name="MachineProfile">
+    <Field name="hostNickname" type="string">"TACC Stampede3 (TaccVisBuildSystem)"</Field>
+    <Field name="host" type="string">"stampede3.tacc.utexas.edu"</Field>
+    <Field name="hostAliases" type="string">"c*.stampede3.tacc.utexas.edu"</Field>
+    <Field name="directory" type="string">"$INSTALL"</Field>
+    <Field name="shareOneBatchJob" type="bool">false</Field>
+    <Field name="sshPortSpecified" type="bool">false</Field>
+    <Field name="sshPort" type="int">22</Field>
+    <Field name="clientHostDetermination" type="string">"MachineName"</Field>
+    <Field name="manualClientHostName" type="string">""</Field>
+    <Field name="tunnelSSH" type="bool">false</Field>
+    <Object name="LaunchProfile">
+        <Field name="timeout" type="int">480</Field>
+        <Field name="numProcessors" type="int">1</Field>
+        <Field name="numNodesSet" type="bool">false</Field>
+        <Field name="numNodes" type="int">1</Field>
+        <Field name="partitionSet" type="bool">false</Field>
+        <Field name="partition" type="string"></Field>
+        <Field name="bankSet" type="bool">false</Field>
+        <Field name="bank" type="string"></Field>
+        <Field name="timeLimitSet" type="bool">false</Field>
+        <Field name="timeLimit" type="string"></Field>
+        <Field name="launchMethodSet" type="bool">false</Field>
+        <Field name="launchMethod" type="string">""</Field>
+        <Field name="forceStatic" type="bool">true</Field>
+        <Field name="forceDynamic" type="bool">false</Field>
+        <Field name="active" type="bool">false</Field>
+        <Field name="arguments" type="stringVector"></Field>
+        <Field name="parallel" type="bool">false</Field>
+        <Field name="launchArgsSet" type="bool">false</Field>
+        <Field name="launchArgs" type="string">""</Field>
+        <Field name="sublaunchArgsSet" type="bool">false</Field>
+        <Field name="sublaunchArgs" type="string">""</Field>
+        <Field name="sublaunchPreCmdSet" type="bool">false</Field>
+        <Field name="sublaunchPreCmd" type="string">""</Field>
+        <Field name="sublaunchPostCmdSet" type="bool">false</Field>
+        <Field name="sublaunchPostCmd" type="string">""</Field>
+        <Field name="machinefileSet" type="bool">false</Field>
+        <Field name="machinefile" type="string">""</Field>
+        <Field name="visitSetsUpEnv" type="bool">false</Field>
+        <Field name="canDoHWAccel" type="bool">false</Field>
+        <Field name="havePreCommand" type="bool">false</Field>
+        <Field name="hwAccelPreCommand" type="string">""</Field>
+        <Field name="havePostCommand" type="bool">false</Field>
+        <Field name="hwAccelPostCommand" type="string">""</Field>
+        <Field name="profileName" type="string">"serial"</Field>
+    </Object>
+    <Object name="LaunchProfile">
+        <Field name="timeout" type="int">480</Field>
+        <Field name="numProcessors" type="int">2</Field>
+        <Field name="numNodesSet" type="bool">true</Field>
+        <Field name="numNodes" type="int">1</Field>
+        <Field name="partitionSet" type="bool">false</Field>
+        <Field name="partition" type="string"></Field>
+        <Field name="bankSet" type="bool">false</Field>
+        <Field name="bank" type="string"></Field>
+        <Field name="timeLimitSet" type="bool">false</Field>
+        <Field name="timeLimit" type="string"></Field>
+        <Field name="launchMethodSet" type="bool">true</Field>
+        <Field name="launchMethod" type="string">"ibrun"</Field>
+        <Field name="forceStatic" type="bool">true</Field>
+        <Field name="forceDynamic" type="bool">false</Field>
+        <Field name="active" type="bool">false</Field>
+        <Field name="arguments" type="stringVector"></Field>
+        <Field name="parallel" type="bool">true</Field>
+        <Field name="launchArgsSet" type="bool">false</Field>
+        <Field name="launchArgs" type="string">""</Field>
+        <Field name="sublaunchArgsSet" type="bool">false</Field>
+        <Field name="sublaunchArgs" type="string">""</Field>
+        <Field name="sublaunchPreCmdSet" type="bool">false</Field>
+        <Field name="sublaunchPreCmd" type="string">""</Field>
+        <Field name="sublaunchPostCmdSet" type="bool">false</Field>
+        <Field name="sublaunchPostCmd" type="string">""</Field>
+        <Field name="machinefileSet" type="bool">false</Field>
+        <Field name="machinefile" type="string">""</Field>
+        <Field name="visitSetsUpEnv" type="bool">true</Field>
+        <Field name="canDoHWAccel" type="bool">false</Field>
+        <Field name="havePreCommand" type="bool">false</Field>
+        <Field name="hwAccelPreCommand" type="string">""</Field>
+        <Field name="havePostCommand" type="bool">false</Field>
+        <Field name="hwAccelPostCommand" type="string">""</Field>
+        <Field name="profileName" type="string">"parallel"</Field>
+    </Object>
+    <Field name="activeProfile" type="int">0</Field>
+</Object>
+EOF
+    echo "[visit.bld] Wrote host profile: $HOSTPROFILE_DIR/host_tacc_stampede3.xml"
+else
+    echo "[visit.bld] WARNING: could not determine installed VisIt version dir under $INSTALL -- skipping host profile"
+fi
+
 echo "[visit.bld] Done."
