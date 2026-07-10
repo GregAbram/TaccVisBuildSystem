@@ -2,6 +2,19 @@
 # pv.bld — ParaView 6.1 superbuild (GUI, no MPI) for Frontera
 # Usage: bash pv.bld 2>&1 | tee bld.out
 
+# Purge first, before computing anything below -- protects against a
+# stray pre-loaded module (e.g. a real TACC "paraview" module) whose own
+# environment variables could collide with, and later get silently unset
+# alongside, this script's own same-named local variables, if something
+# further down triggers an implicit Lmod family-conflict unload. Real bug
+# hit 2026-07-10 on ls6: a stray paraview module's own PARAVIEW_DIR env
+# var collided with this file's identically-named local variable -- the
+# stray module's own unload (triggered by the *.env file's own module
+# purge, further down) unset it, breaking a var this script had assigned
+# two lines earlier. A redundant purge here (nothing loaded yet, so a
+# no-op) is cheap insurance against this whole class of bug.
+module purge
+
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SYSTEM=frontera
 TREE="$(realpath "$(cd "$HERE/../.." && pwd)")"  # TaccParaviewBuildSystem/ (symlinks resolved)
