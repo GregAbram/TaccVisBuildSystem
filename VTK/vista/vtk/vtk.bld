@@ -12,11 +12,27 @@ VTK_SRC="$SOURCES/VTK"
 # Reuse Paraview's own compiler/MPI module setup — same stack, no need for a
 # second copy of vista.env. See Paraview/vista/vista.env. Vista's own python3
 # isn't module-based (falls through to system /usr/bin/python3, 3.9.25 +
-# numpy 1.23.5 — confirmed working, just not module-controlled; see
-# ../NOTES.md), so no explicit Python3_EXECUTABLE override is needed here.
+# numpy 1.23.5; see ../NOTES.md).
+#
+# Despite that, VTK's configure used to hit "Could NOT find Python3
+# (missing: Python3_INCLUDE_DIRS Development.Module)" even though the
+# headers are genuinely present (python3-devel is installed, confirmed via
+# `rpm -qa` on vista). An isolated find_package(Python3 COMPONENTS
+# Interpreter Development.Module) repro (../python-diag/) found everything
+# correctly every time -- bare shell, with this exact module stack loaded,
+# with explicit hints -- ruling out a missing package or module-pollution
+# cause. Confirmed instead (2026-07-10) to be VTK's own configure: reusing
+# an existing build dir's CMakeCache.txt and adding just
+# -DPython3_EXECUTABLE/-DPython3_INCLUDE_DIR cleared the error and let
+# configure proceed to the next dependency (HDF5), so VTK's own
+# CMakeLists.txt tree evidently doesn't reliably auto-detect this on its
+# own. Seed the answer explicitly instead.
 PARAVIEW_DIR="$(realpath "$HERE/../../../Paraview")"
 source "$PARAVIEW_DIR/$SYSTEM/$SYSTEM.env"
 [[ "${BASH_SOURCE[0]}" == "${0}" ]] && set -euo pipefail
+
+PY3_EXECUTABLE=/usr/bin/python3
+PY3_INCLUDE_DIR="$("$PY3_EXECUTABLE" -c 'import sysconfig; print(sysconfig.get_paths()["include"])')"
 
 # hdf5/netcdf/eigen are TACC modules here, not vendored — see ../NOTES.md.
 # Versions common to all four systems for hdf5/netcdf/eigen.
@@ -96,6 +112,8 @@ cmake "$VTK_SRC" \
   -DQt6_DIR="$QT6DIR/lib/cmake/Qt6" \
   -DVTK_GROUP_ENABLE_MPI=NO \
   -DVTK_WRAP_PYTHON=ON \
+  -DPython3_EXECUTABLE="$PY3_EXECUTABLE" \
+  -DPython3_INCLUDE_DIR="$PY3_INCLUDE_DIR" \
   -DVTK_MODULE_USE_EXTERNAL_VTK_hdf5=ON \
   -DVTK_MODULE_USE_EXTERNAL_VTK_netcdf=ON \
   -DVTK_MODULE_USE_EXTERNAL_VTK_eigen=ON \

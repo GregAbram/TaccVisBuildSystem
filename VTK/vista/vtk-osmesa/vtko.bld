@@ -13,6 +13,13 @@ PARAVIEW_DIR="$(realpath "$HERE/../../../Paraview")"
 source "$PARAVIEW_DIR/$SYSTEM/$SYSTEM.env"
 [[ "${BASH_SOURCE[0]}" == "${0}" ]] && set -euo pipefail
 
+# Same Python3 auto-detection gap as ../vtk/vtk.bld (see its comment for the
+# full story) -- VTK's own configure doesn't reliably find Development.Module
+# on vista's system python3 on its own, even though the headers are there.
+# Seed it explicitly.
+PY3_EXECUTABLE=/usr/bin/python3
+PY3_INCLUDE_DIR="$("$PY3_EXECUTABLE" -c 'import sysconfig; print(sysconfig.get_paths()["include"])')"
+
 # phdf5 (parallel)/pnetcdf/eigen are TACC modules here, not vendored — see
 # ../NOTES.md. pnetcdf/1.14.1 is vista's own pin — no version is common to all
 # four systems (stampede3 only has 1.14.0); see NOTES.md's caveat.
@@ -91,6 +98,8 @@ cmake "$VTK_SRC" \
   -DVTK_GROUP_ENABLE_MPI=YES \
   -DVTK_USE_MPI=ON \
   -DVTK_WRAP_PYTHON=ON \
+  -DPython3_EXECUTABLE="$PY3_EXECUTABLE" \
+  -DPython3_INCLUDE_DIR="$PY3_INCLUDE_DIR" \
   -DVTK_MODULE_USE_EXTERNAL_VTK_hdf5=ON \
   -DVTK_MODULE_USE_EXTERNAL_VTK_netcdf=ON \
   -DVTK_MODULE_USE_EXTERNAL_VTK_eigen=ON \
