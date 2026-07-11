@@ -11,6 +11,18 @@
 # script extracts them the same way TPBS/TVBS already extract XCB libs — rpm2cpio
 # into sources/ls6/deps/, never installed into the system.
 #
+# lz4-libs also needed (added 2026-07-11, real build failure): "make: *** No
+# rule to make target '.../liblz4.so', needed by libvtkIOCore-9.5.so" — same
+# dangling-symlink shape NOTES.md documents for vista/stampede3 (Rocky 9
+# splits lz4 into lz4/lz4-devel/lz4-libs, and lz4-devel's liblz4.so symlink
+# points at a payload only lz4-libs provides), except this ls6 point release
+# (el8_10) turns out to split it the same way despite being Rocky 8 —
+# confirmed directly against the real Rocky 8 BaseOS repo listing (not
+# guessed): lz4-libs-1.8.3-5.el8_10.x86_64.rpm exists there, same version as
+# the lz4/lz4-devel already fetched, and genuinely provides
+# usr/lib64/liblz4.so.1.8.3 (the base `lz4` package only has CLI tools, no
+# .so at all; lz4-devel only has the dangling symlink).
+#
 # Usage: bash setup_deps.sh
 set -euo pipefail
 
@@ -20,7 +32,7 @@ SOURCES="$TREE/sources"
 SRC_SYS="$SOURCES/ls6"
 DEPSDIR="$SRC_SYS/deps"
 
-echo "[setup_deps] Fetching lz4/lz4-devel for ls6 (Rocky 8 x86_64)..."
+echo "[setup_deps] Fetching lz4/lz4-libs/lz4-devel for ls6 (Rocky 8 x86_64)..."
 mkdir -p "$DEPSDIR"
 cd "$DEPSDIR" || { echo "ERROR: could not cd to $DEPSDIR"; exit 1; }
 
@@ -42,8 +54,9 @@ fetch_pkg() {
     curl -fsSLO "${listing_url}${fname}"
 }
 
-if [[ ! -f usr/lib64/liblz4.so ]]; then
+if [[ ! -f usr/lib64/liblz4.so.1.8.3 ]]; then
     fetch_pkg "$BASEOS" l lz4
+    fetch_pkg "$BASEOS" l lz4-libs
     fetch_pkg "$BASEOS" l lz4-devel
 
     echo "[setup_deps] Extracting RPMs..."

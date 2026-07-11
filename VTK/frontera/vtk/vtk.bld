@@ -54,6 +54,11 @@ QT6DIR="$(realpath "$HERE/../../../Qt6")/build/$SYSTEM/qt6"
 # extraction rather than fetching a third copy of the same RPMs.
 DEPSDIR="$PARAVIEW_DIR/sources/$SYSTEM/deps/usr"
 
+# VTK's own extraction — just the hdf5-shared compat symlinks (see
+# ../setup_deps.sh) needed for the netCDF/HDF5 link-name mismatch, same
+# issue already fixed on vista/stampede3/ls6.
+VTK_DEPSDIR="$SOURCES/$SYSTEM/deps/usr"
+
 BLDDIR="$BUILD/vtk/vtk-build"
 VTKDIR="$BUILD/vtk-install"
 
@@ -72,6 +77,29 @@ echo "CMAKE VERSION: $(cmake --version | head -1)"
 # -devel package installed too — confirmed real headers + libpython3.6m.so,
 # not just a working interpreter) is the confirmed-working pin. Same fix
 # already applied to Paraview/frontera/paraview/pv.bld.
+#
+# VTK_SQLITE_EXECUTABLE: VTK's vendored libproj generates its own proj.db
+# (build-time only -- the generated .db is read via the sqlite C library at
+# runtime, never via this CLI again) by piping a bundled .sql schema into
+# whatever `sqlite3` CLI find_program() locates (find_program(VTK_SQLITE_EXECUTABLE
+# ...) in ThirdParty/sqlite/CMakeLists.txt, consumed by
+# ThirdParty/libproj/vtklibproj's generate_proj_db step) -- on Frontera
+# that's the ancient system /usr/bin/sqlite3 (3.7.17, from 2013), which
+# predates WITHOUT ROWID (added in SQLite 3.8.2, 2014). Real failure
+# confirmed 2026-07-11: "Error: near line 18: near "WITHOUT": syntax error"
+# on the very first CREATE TABLE statement, cascading into hundreds of "no
+# such table" errors for everything that references those never-created
+# tables.
+#
+# First attempt was -DEXE_SQLITE3=... (wrong variable name -- VTK never
+# reads EXE_SQLITE3; it lands in the cache as an unused UNINITIALIZED entry,
+# confirmed via CMakeCache.txt, while find_program() still searches PATH
+# under its real name, VTK_SQLITE_EXECUTABLE, and finds the ancient system
+# one regardless). Fixed by using the right variable name and pointing it at
+# a real path: setup_deps.sh compiles a fresh sqlite3 CLI from the official
+# amalgamation source into $VTK_DEPSDIR/bin/sqlite3, and find_program()
+# skips its own search when the cache already holds a genuinely valid,
+# existing path under the name it actually looks up.
 cmake "$VTK_SRC" \
   -G"Unix Makefiles" \
   -DCMAKE_INSTALL_PREFIX="$VTKDIR" \
@@ -80,9 +108,9 @@ cmake "$VTK_SRC" \
   -DCMAKE_CXX_COMPILER=g++ \
   -DCMAKE_C_FLAGS="-fno-stack-protector" \
   -DCMAKE_CXX_FLAGS="-fno-stack-protector" \
-  -DCMAKE_EXE_LINKER_FLAGS="-lssp -no-pie" \
-  -DCMAKE_SHARED_LINKER_FLAGS="-lssp" \
-  -DCMAKE_MODULE_LINKER_FLAGS="-lssp" \
+  -DCMAKE_EXE_LINKER_FLAGS="-lssp -no-pie -L$VTK_DEPSDIR/lib64" \
+  -DCMAKE_SHARED_LINKER_FLAGS="-lssp -L$VTK_DEPSDIR/lib64" \
+  -DCMAKE_MODULE_LINKER_FLAGS="-lssp -L$VTK_DEPSDIR/lib64" \
   -DVTK_USE_X=ON \
   -DVTK_GROUP_ENABLE_Qt=YES \
   -DVTK_MODULE_ENABLE_VTK_GUISupportQt=YES \
@@ -104,6 +132,7 @@ cmake "$VTK_SRC" \
   -DVTK_MODULE_USE_EXTERNAL_VTK_lz4=ON \
   -DVTK_MODULE_USE_EXTERNAL_VTK_lzma=ON \
   -DVTK_MODULE_USE_EXTERNAL_VTK_libxml2=ON \
+  -DVTK_SQLITE_EXECUTABLE="$VTK_DEPSDIR/bin/sqlite3" \
   2>&1 | tee cfg.out
 
 make -j10 install 2>&1 | tee mk.out

@@ -275,9 +275,20 @@ re-run against these fixes yet.
    SONAME versions as vista/stampede3 (`libhdf5.so.310.5.1`/
    `libhdf5_hl.so.310.0.6`) despite the different toolchain prefix. Fixed
    the same way in `ls6/setup_deps.sh`/`ls6/vtk/vtk.bld`/
-   `ls6/vtk-osmesa/vtko.bld`. **Not yet re-verified end-to-end** — fix
-   applied but ls6's build hadn't been rerun past this point as of this
-   writing.
+   `ls6/vtk-osmesa/vtko.bld`. **Confirmed fixed** — ran `setup_deps.sh`
+   directly from Stampede3 against the shared deps dir and verified the
+   symlink resolves; ls6's own rebuild past this point pending.
+
+   **Frontera hit it too (2026-07-11)**, and had no `deps/` dir at all
+   before this (its `setup_deps.sh` previously only cloned VTK source —
+   "every ThirdParty candidate is module- or system-provided" was true for
+   everything except this). Module path yet again different
+   (`/home1/apps/intel19/hdf5/1.14.6/lib`, confirmed via the same `module
+   load hdf5/1.14.6; echo $TACC_HDF5_LIB` check run on Frontera directly),
+   same SONAME versions as everywhere else. Fixed in `frontera/setup_deps.sh`
+   (now creates its own `deps/usr/lib64/` just for these two symlinks) and
+   `frontera/vtk/vtk.bld`/`frontera/vtk-osmesa/vtko.bld`. **Not yet
+   re-verified end-to-end** — fix applied, Frontera's rebuild pending.
 3. **`liblz4.so` was a dangling symlink on both vista and stampede3 (Rocky 9),
    discovered on a vista build past the HDF5 fix above (2026-07-07):**
    `make: *** No rule to make target '.../liblz4.so', needed by
@@ -286,8 +297,7 @@ re-run against these fixes yet.
    **three** packages — `lz4` (CLI tools), `lz4-devel` (headers + the
    `liblz4.so → liblz4.so.1` dev symlink), and a separate `lz4-libs`
    (the actual `liblz4.so.1` payload) — `lz4-libs` was never fetched, so the
-   symlink pointed nowhere on both Rocky 9 systems. (ls6 is Rocky 8, where
-   `lz4` doesn't split this way — not affected.) Fixed by adding
+   symlink pointed nowhere on both Rocky 9 systems. Fixed by adding
    `fetch_pkg "$BASEOS" l lz4-libs` to both `vista/setup_deps.sh` and
    `stampede3/setup_deps.sh`. Couldn't extract it directly from this session
    to verify immediately — frontera's own `rpm2cpio`/`cpio` can't unpack
@@ -296,6 +306,23 @@ re-run against these fixes yet.
    fetching/extracting has to happen on the actual target system via
    `setup_deps.sh`. **Confirmed fixed** on vista — a subsequent build
    completed the GUI variant successfully.
+
+   **Correction (2026-07-11): ls6 hits this too, despite being Rocky 8** —
+   originally assumed not affected ("lz4 doesn't split this way" there),
+   but a real ls6 build hit the identical failure. Root cause: this specific
+   Rocky 8 point release (`el8_10`) splits `lz4` the same three-way as
+   Rocky 9 — confirmed directly against the real Rocky 8 BaseOS repo
+   listing, `lz4-libs-1.8.3-5.el8_10.x86_64.rpm` exists there, same version
+   as the `lz4`/`lz4-devel` already being fetched. The original "not
+   affected" note was based on the repo-existence check done 2026-07-06;
+   either that check missed `lz4-libs` specifically or the Rocky 8 repos
+   changed since. Fixed the same way in `ls6/setup_deps.sh`, and the guard
+   condition changed from checking the symlink (`liblz4.so`, which reports
+   as existing even when dangling under some check patterns) to checking
+   the real payload file (`liblz4.so.1.8.3`) directly. **Confirmed fixed**
+   — ran `setup_deps.sh` directly (from Stampede3, against the shared
+   `/work2` deps dir — this script only needs internet access, not
+   ls6-specific execution) and verified the symlink resolves.
 4. **`vtk-osmesa` fails Configure on all four systems (template-wide gap, not
    vista-specific) — confirmed via an actual vista build (2026-07-07) once it
    got past the GUI variant's own issues:** `VTK_GROUP_ENABLE_MPI=YES`
@@ -349,3 +376,70 @@ re-run against these fixes yet.
    `vtk.bld` and `vtko.bld` there, matching the fix already applied to
    `Paraview/frontera/{paraview,paraview-osmesa}/*.bld`. Not yet exercised by an
    actual Frontera VTK build (all testing so far has been on stampede3).
+8. **Frontera-only: ancient system `sqlite3` breaks VTK's vendored libproj
+   database generation (real build failure, 2026-07-11).** Past the HDF5 fix
+   (item 2) and the JPEG/lz4/hdf5 items above, an actual Frontera VTK build
+   hit `CMake Error at generate_proj_db.cmake:22 (message): SQLite3 failed`,
+   with hundreds of `Error: near line N: no such table: ...` lines cascading
+   from a single root cause visible much earlier in the log: `Error: near
+   line 18: near "WITHOUT": syntax error`. `WITHOUT ROWID` is valid SQLite
+   syntax since 3.8.2 (2014); `sqlite3 --version` on Frontera reports
+   `3.7.17` (2013) — old enough that the very first `CREATE TABLE` statement
+   in libproj's bundled schema silently fails, and everything downstream
+   that references those never-created tables cascades into "no such
+   table". Root cause traced to `ThirdParty/sqlite/CMakeLists.txt:25`'s
+   `find_program(VTK_SQLITE_EXECUTABLE NAMES sqlite3 ...)` — it succeeds
+   (finds `/usr/bin/sqlite3`), so VTK's `VTK::sqlitebin` imported target
+   (used to generate `proj.db` at build time; the resulting `.db` is read
+   via the sqlite C library at runtime, never via this CLI again) points at
+   the ancient binary. Note: `ThirdParty/libproj/vtklibproj/CMakeLists.txt`
+   also contains a `find_program(EXE_SQLITE3 sqlite3)` call, but it's
+   dead code, wrapped in `if (FALSE) # XXX(kitware): VTK handles sqlite
+   dependencies` — easy to mistake for the live path since it's the more
+   obviously sqlite3-flavored name, but CMake never executes it. No newer
+   `sqlite3` available as a TACC module on Frontera to point at instead
+   (checked via `module avail sqlite`).
+
+   **First two fix attempts were wrong, confirmed against real rebuilds
+   (2026-07-11).** Attempt 1: `-DEXE_SQLITE3=EXE_SQLITE3-NOTFOUND`, on the
+   theory that CMake's own `-D<VAR>=<VAR>-NOTFOUND` convention ("already
+   searched, not found") would make `find_program` skip its search and fall
+   through to a vendored-sqlite3 fallback. Doesn't work that way:
+   `find_program` only skips its search when the cache already holds a
+   *genuinely-found* path — a `-NOTFOUND` placeholder doesn't count, so it
+   just searched again and silently overwrote it with `/usr/bin/sqlite3`
+   regardless. Attempt 2: `-DEXE_SQLITE3="$VTK_DEPSDIR/bin/sqlite3"` (a real
+   path this time) — still wrong, because `EXE_SQLITE3` isn't the variable
+   VTK actually reads (see root cause above); it just sits in the cache as
+   an inert `UNINITIALIZED`-typed entry (confirmed via `CMakeCache.txt`)
+   while `find_program(VTK_SQLITE_EXECUTABLE ...)` runs its own unaffected
+   search and finds `/usr/bin/sqlite3` regardless. Same failure recurred on
+   both rebuilds, unchanged.
+
+   **Real fix:** pass the *correctly-named* variable,
+   `-DVTK_SQLITE_EXECUTABLE=<path>`, so `find_program` actually has a
+   genuinely valid path to skip searching for. A precompiled newer
+   `sqlite3` binary was tried first and rejected — sqlite.org's current
+   releases need `GLIBC_2.38` (far too new for Frontera), and older
+   releases only ever shipped 32-bit Linux binaries (compatibility with
+   Frontera's 32-bit compat libs unverified, not worth the risk). Settled
+   on compiling a fresh `sqlite3` CLI from the official amalgamation source
+   (`sqlite-amalgamation-3500100.zip` — a single self-contained
+   `sqlite3.c`, no dependencies beyond libpthread/libdl/libm) directly in
+   `frontera/setup_deps.sh`, into `$VTK_DEPSDIR/bin/sqlite3`, then pointed
+   `-DVTK_SQLITE_EXECUTABLE` at that real path in both `.bld` files.
+
+   **Important:** this compile step is genuinely system-specific —
+   verified the hard way: an initial attempt ran `setup_deps.sh` from
+   Stampede3 (glibc 2.34) to populate the shared deps dir quickly, exactly
+   like the HDF5 symlinks above, but a *compiled* binary isn't a passive
+   reference to an existing file the way a symlink is — it's tied to
+   whatever glibc built it. Frontera is much older (RHEL7-era, ~glibc
+   2.17), so that binary would almost certainly have hit the identical
+   `GLIBC_X.XX not found` problem the precompiled download did. Deleted it
+   immediately (`setup_deps.sh`'s own `[[ ! -x "$SQLITE_BIN" ]]` guard
+   would otherwise have silently skipped rebuilding it once run for real on
+   Frontera). Unlike the HDF5/lz4-libs fixes, **this specific step must
+   actually run on Frontera itself** for `setup_deps.sh` to produce a
+   working binary. **Not yet re-verified end-to-end** — fix applied,
+   Frontera rebuild (from Frontera, not elsewhere) still pending.

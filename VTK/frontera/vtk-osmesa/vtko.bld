@@ -51,6 +51,11 @@ module load phdf5/1.14.6 pnetcdf/1.14.1 netcdf/4.9.2 eigen/3.4.0
     exit 1
 }
 
+# VTK's own extraction — just the hdf5-shared compat symlinks (see
+# ../setup_deps.sh) needed for the netCDF/HDF5 link-name mismatch, same
+# issue already fixed on vista/stampede3/ls6.
+VTK_DEPSDIR="$SOURCES/$SYSTEM/deps/usr"
+
 BLDDIR="$BUILD/vtk-osmesa/vtk-build"
 VTKDIR="$BUILD/vtk-osmesa-install"
 
@@ -60,6 +65,12 @@ cd "$BLDDIR"
 echo "CMAKE VERSION: $(cmake --version | head -1)"
 # Same Frontera Python fix as the GUI variant and Paraview/frontera/*.bld —
 # see ../NOTES.md and Paraview/frontera/paraview/pv.bld's comment.
+#
+# VTK_SQLITE_EXECUTABLE: same ancient-system-sqlite3 issue as ../vtk/vtk.bld
+# — see its comment for the full story, including why the first two fix
+# attempts (-DEXE_SQLITE3=EXE_SQLITE3-NOTFOUND, then -DEXE_SQLITE3=<real
+# path> — wrong variable name either way) didn't actually work. Points at
+# the sqlite3 CLI setup_deps.sh compiles from source into $VTK_DEPSDIR/bin/.
 cmake "$VTK_SRC" \
   -G"Unix Makefiles" \
   -DCMAKE_INSTALL_PREFIX="$VTKDIR" \
@@ -68,9 +79,9 @@ cmake "$VTK_SRC" \
   -DCMAKE_CXX_COMPILER=g++ \
   -DCMAKE_C_FLAGS="-fno-stack-protector" \
   -DCMAKE_CXX_FLAGS="-fno-stack-protector" \
-  -DCMAKE_EXE_LINKER_FLAGS="-lssp -no-pie" \
-  -DCMAKE_SHARED_LINKER_FLAGS="-lssp" \
-  -DCMAKE_MODULE_LINKER_FLAGS="-lssp" \
+  -DCMAKE_EXE_LINKER_FLAGS="-lssp -no-pie -L$VTK_DEPSDIR/lib64" \
+  -DCMAKE_SHARED_LINKER_FLAGS="-lssp -L$VTK_DEPSDIR/lib64" \
+  -DCMAKE_MODULE_LINKER_FLAGS="-lssp -L$VTK_DEPSDIR/lib64" \
   -DVTK_USE_X=OFF \
   -DVTK_USE_WAYLAND=OFF \
   -DVTK_DEFAULT_RENDER_WINDOW_HEADLESS=ON \
@@ -92,6 +103,7 @@ cmake "$VTK_SRC" \
   -DVTK_MODULE_USE_EXTERNAL_VTK_lz4=ON \
   -DVTK_MODULE_USE_EXTERNAL_VTK_lzma=ON \
   -DVTK_MODULE_USE_EXTERNAL_VTK_libxml2=ON \
+  -DVTK_SQLITE_EXECUTABLE="$VTK_DEPSDIR/bin/sqlite3" \
   2>&1 | tee cfg.out
 
 make -j10 install 2>&1 | tee mk.out
