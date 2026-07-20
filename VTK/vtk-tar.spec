@@ -24,7 +24,10 @@
 # Build the tarball first:
 #   cd TaccVisBuildSystem/VTK && bash build.sh vtk   # if not already built
 #   bash prep_for_rpm.sh vtk
-#   cp rpm-tarballs/vtk-install-<system>.tar.gz <rpmbuild>/SOURCES/vtk-install.tar.gz
+#   cp rpm-tarballs/vtk-install-<system>.tar.gz <rpmbuild>/SOURCES/
+# (no rename needed -- Source0 below is system-tagged too, and must match
+# whatever %{tacc_system} resolves to: the host's own hostname by default,
+# or --define 'tacc_system <system>' to build against a different one)
 #
 # Typical Command-Line Example:
 # ./build_rpm.sh vtk-tar.spec
@@ -44,6 +47,13 @@ Summary: VTK 9.5 GUI install
 
 %include rpm-dir.inc
 %include compiler-defines.inc
+
+# Which TACC system this tarball/RPM is for -- defaults to the build host's
+# own hostname (matching the hostname-sniffing already done at PERCENTinstall
+# time in the osmesa/VisIt specs), overridable via --define 'tacc_system
+# <system>' if building somewhere that doesn't self-identify cleanly, or
+# deliberately packaging a tarball built on a different host.
+%{!?tacc_system: %define tacc_system %(H=$(hostname -f 2>/dev/null || hostname); echo "$H" | grep -qi frontera && echo frontera || (echo "$H" | grep -qi ls6 && echo ls6 || (echo "$H" | grep -qi stampede3 && echo stampede3 || (echo "$H" | grep -qi vista && echo vista || echo unknown))))}
 
 ########################################
 ### Construct name based on includes ###
@@ -65,12 +75,20 @@ Release: 1%{?dist}
 Packager: TACC -- gda@tacc.utexas.edu
 License: BSD
 # Produced by VTK/prep_for_rpm.sh from this repo's own vtk.bld output.
-Source0: vtk-install.tar.gz
+Source0: vtk-install-%{tacc_system}.tar.gz
 
 Group: System Environment/Base
 
 %define debug_package %{nil}
 %define _build_id_links none
+
+# Suppress the standard rpm build-root-policy scripts except stripping --
+# they're meant for typical "compile from source in this same rpmbuild run"
+# workflows and can mangle a prebuilt binary tree (confirmed on Qt6's own
+# spec: brp-mangle-shebangs silently rewrote #!/bin/bash to #!/usr/bin/bash
+# and #!/usr/bin/env python3 to #!/usr/bin/python3). Matches vmd-1.9.4.spec's
+# blessed convention.
+%define __spec_install_post /usr/lib/rpm/brp-strip /bin/true
 
 %global _python_bytecompile_errors_terminate_build 0
 
@@ -117,8 +135,16 @@ pre-built tarball, not rebuilt here.
 
 mkdir -p %{INSTALL_DIR}
 
+# Try to mount a scratch tmpfs over the install dir so building this RPM
+# never touches the real host filesystem at %{INSTALL_DIR} -- discarded
+# via umount below once BUILDROOT has its own copy. Only works as root;
+# as an unprivileged user the mount silently fails and files just land
+# directly in %{INSTALL_DIR} on real disk instead.
+TVBS_MOUNTED_TMPFS=0
 if ! mountpoint -q %{INSTALL_DIR} ; then
-   mount -t tmpfs tmpfs %{INSTALL_DIR}
+    if mount -t tmpfs tmpfs %{INSTALL_DIR} 2>/dev/null ; then
+        TVBS_MOUNTED_TMPFS=1
+    fi
 fi
 
 #######################################
@@ -129,14 +155,32 @@ touch %{INSTALL_DIR}/.tacc_install_canary
 ########### Do Not Remove #############
 #######################################
 
-cp -a vtk-install-src/vtk-install/* %{INSTALL_DIR}/
+cp -a vtk-install/* %{INSTALL_DIR}/
 
 mkdir -p $RPM_BUILD_ROOT/%{INSTALL_DIR}
 cp -r %{INSTALL_DIR}/* $RPM_BUILD_ROOT/%{INSTALL_DIR}/
 
-umount %{INSTALL_DIR}
+# cp -r .../* above uses a bash glob that doesn't match dotfiles, so the
+# canary touched above into the live/tmpfs %{INSTALL_DIR} never actually
+# made it into $RPM_BUILD_ROOT via that copy -- touch it directly into
+# BUILDROOT too. post-defines.inc's PERCENTpost hard-fails at install time
+# if this file is missing from the shipped RPM.
+touch $RPM_BUILD_ROOT/%{INSTALL_DIR}/.tacc_install_canary
+
+if [ "$TVBS_MOUNTED_TMPFS" = "1" ]; then
+    umount %{INSTALL_DIR}
+fi
 
 mkdir -p  $RPM_BUILD_ROOT/%{MODULE_DIR}
+
+#######################################
+##### Create TACC Canary Files ########
+#######################################
+touch $RPM_BUILD_ROOT/%{MODULE_DIR}/.tacc_module_canary
+#######################################
+########### Do Not Remove #############
+#######################################
+
 cat > $RPM_BUILD_ROOT/%{MODULE_DIR}/%{MODULE_FILENAME} << 'EOF'
 
 local help_msg=[[
@@ -191,6 +235,15 @@ setenv( "TACC_%{MODULE_VAR}_LIB",       pathJoin(pkg_dir, "lib64"))
 setenv( "TACC_%{MODULE_VAR}_BIN",       pathJoin(pkg_dir, "bin"))
 EOF
 
+cat > $RPM_BUILD_ROOT/%{MODULE_DIR}/.version.%{version} << 'EOF'
+#%Module3.1.1#################################################
+##
+## version file for %{pkg_base_name}%{version}
+##
+
+set     ModulesVersion      "%{version}"
+EOF
+
 %{SPEC_DIR}/checkModuleSyntax $RPM_BUILD_ROOT/%{MODULE_DIR}/%{version}.lua
 
 %files %{PACKAGE}
@@ -200,6 +253,18 @@ EOF
 %files %{MODULEFILE}
   %defattr(-,root,install,)
   %{MODULE_DIR}
+
+%post %{PACKAGE}
+export PACKAGE_POST=1
+%include post-defines.inc
+
+%post %{MODULEFILE}
+export MODULEFILE_POST=1
+%include post-defines.inc
+
+%preun %{PACKAGE}
+export PACKAGE_PREUN=1
+%include post-defines.inc
 
 %clean
 rm -rf $RPM_BUILD_ROOT

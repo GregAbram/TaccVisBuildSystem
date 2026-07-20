@@ -1,0 +1,200 @@
+#!/bin/bash
+# package.sh — top-level RPM packaging dispatcher for TaccVisBuildSystem
+#
+# For each requested app: stages its already-built install tree into an RPM
+# source tarball (that project's own prep_for_rpm.sh), copies it plus the
+# matching *-tar.spec into the RPM topdir's SPECS/SOURCES, then runs
+# rpmbuild -bb. Does NOT install the resulting RPMs -- that's a separate,
+# more consequential step left to the operator (see incs/rpm-dir.inc /
+# RPM-PACKAGING-NOTES.md for the difference between a private test rpmdb
+# and a real system one).
+#
+# Usage:
+#   bash package.sh [qt6|paraview|vtk|visit|all]
+#   SYSTEM=ls6 bash package.sh vtk        # override system detection
+#
+# Requires:
+#   - incs/<system-dir>/*.inc -- this repo's local copy of each TACC system's
+#     OWN shared RPM macro includes (they genuinely differ system to system:
+#     different _topdir, different available compiler/MPI version flags --
+#     confirmed 2026-07-20 by diffing all four systems' real files, not
+#     assumed). rpm-dir.inc's _topdir tells this script where to stage into
+#     and is the single source of truth for that path, not duplicated here.
+#   - $TOPDIR/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS} already created,
+#     and an admin-provided checkModuleSyntax script already copied into
+#     $TOPDIR/SPECS/ (every spec's own %install calls it; this script
+#     doesn't provision it since it isn't part of this repo).
+#
+# Verified end-to-end on stampede3 only (the other three systems aren't
+# reachable from here). The compiler tag (gcc/13.2.0) is confirmed uniform
+# across all four TACC systems for Qt6/ParaView/VTK (see VTK/NOTES.md) and
+# confirmed available as is_gcc132 in all four systems' own compiler-
+# defines.inc, so that part of this script should be correct everywhere.
+# The MPI/compiler tags below (MPI_DEFINE, VISIT_COMPILER_DEFINE) are each
+# derived from that specific system's own real incs/<system-dir>/*.inc, not
+# guessed from stampede3's.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# ── System detection (same as build.sh) ────────────────────────────────────
+if [[ -z "${SYSTEM:-}" ]]; then
+    HN=$(hostname -f 2>/dev/null || hostname)
+    if   echo "$HN" | grep -qi frontera;  then SYSTEM=frontera
+    elif echo "$HN" | grep -qi ls6;       then SYSTEM=ls6
+    elif echo "$HN" | grep -qi stampede3; then SYSTEM=stampede3
+    elif echo "$HN" | grep -qi vista;     then SYSTEM=vista
+    else
+        echo "ERROR: cannot detect TACC system from hostname ($HN)"
+        echo "       Export SYSTEM=<frontera|ls6|stampede3|vista> and re-run."
+        exit 1
+    fi
+fi
+export SYSTEM
+echo "[package.sh] System : $SYSTEM"
+
+APP="$(echo "${1:-all}" | tr '[:upper:]' '[:lower:]')"
+
+# incs/ subdirectory names don't all match $SYSTEM 1:1 (stampede3 -> s3).
+case "$SYSTEM" in
+    stampede3) INCS_DIR=s3 ;;
+    *)         INCS_DIR="$SYSTEM" ;;
+esac
+INCS="$HERE/incs/$INCS_DIR"
+if [[ ! -d "$INCS" ]]; then
+    echo "[package.sh] ERROR: no incs/$INCS_DIR/ directory for system '$SYSTEM'"
+    exit 1
+fi
+
+# ── Resolve _topdir from incs/<system-dir>/rpm-dir.inc -- don't duplicate ──
+TOPDIR="$(cd "$INCS" && rpmbuild --eval '%include rpm-dir.inc
+%{_topdir}' 2>/dev/null | tail -1)"
+if [[ -z "$TOPDIR" || ! -d "$TOPDIR/SPECS" ]]; then
+    echo "[package.sh] ERROR: couldn't resolve a usable _topdir from incs/rpm-dir.inc"
+    echo "             (got: '$TOPDIR') -- expected \$TOPDIR/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS} to already exist."
+    exit 1
+fi
+echo "[package.sh] _topdir: $TOPDIR"
+
+if [[ ! -x "$TOPDIR/SPECS/checkModuleSyntax" ]]; then
+    echo "[package.sh] ERROR: $TOPDIR/SPECS/checkModuleSyntax missing or not executable."
+    echo "             Every spec's %install calls it -- copy it in once from wherever"
+    echo "             your site's real RPM SPECS dir keeps it."
+    exit 1
+fi
+
+# Compiler tag: gcc/13.2.0 is this repo's uniform build toolchain for
+# Qt6/ParaView/VTK across all four TACC systems -- same flag everywhere.
+COMPILER_DEFINE=(--define 'is_gcc132 1')
+
+# VisIt's own compiler tag, per-system -- unlike Qt6/ParaView/VTK, VisIt's
+# real build toolchain genuinely varies by system (confirmed against each
+# Visit/<system>/<system.env>'s own `module load` line). frontera and vista
+# really do use gcc/13.2.0 (is_gcc132, confirmed present in both systems'
+# own compiler-defines.inc); stampede3 really uses intel/24.0 (is_intel240,
+# exact match in incs/s3/compiler-defines.inc); ls6 uses intel/19.1.1 --
+# incs/ls6/compiler-defines.inc (ls6's own copy, not stampede3's, which has
+# no intel19 option at all) has an is_intel19 flag (-> comp_fam_ver
+# "intel19") that's a much closer match than anything stampede3's file
+# offers.
+case "$SYSTEM" in
+    frontera)  VISIT_COMPILER_DEFINE=(--define 'is_gcc132 1') ;;
+    ls6)       VISIT_COMPILER_DEFINE=(--define 'is_intel19 1') ;;
+    stampede3) VISIT_COMPILER_DEFINE=(--define 'is_intel240 1') ;;
+    vista)     VISIT_COMPILER_DEFINE=(--define 'is_gcc132 1') ;;
+esac
+
+# MPI tag, osmesa/MPI variants only -- path-naming only (comp_fam_ver), not
+# the actual runtime module. Each system's own mpi-defines.inc (not
+# stampede3's) was checked directly: frontera (real impi/21.9.0), ls6 (real
+# impi/21.12), stampede3 (real impi/21.9), and vista (real openmpi/5.0.5)
+# all have an exact matching mpiV option in their own file.
+case "$SYSTEM" in
+    frontera)  MPI_DEFINE=(--define 'is_impi 1' --define 'mpiV 21_9') ;;
+    ls6)       MPI_DEFINE=(--define 'is_impi 1' --define 'mpiV 21_12') ;;
+    stampede3) MPI_DEFINE=(--define 'is_impi 1' --define 'mpiV 21_9') ;;
+    vista)     MPI_DEFINE=(--define 'is_openmpi 1' --define 'mpiV 5_05') ;;
+esac
+
+# ── Generic build-one-RPM helper ────────────────────────────────────────────
+# project_dir: e.g. "Qt6"          prep_arg: arg to that project's own
+# tarball_name: e.g. "qt6"                    prep_for_rpm.sh, "" for none
+# spec_file: e.g. "qt6-tar.spec"
+build_one_rpm() {
+    local project_dir="$1" prep_arg="$2" tarball_name="$3" spec_file="$4"
+    shift 4
+    local extra_defines=("$@")
+
+    echo "[package.sh]   prep_for_rpm.sh ${prep_arg:-(no arg)}"
+    if ! (cd "$HERE/$project_dir" && bash prep_for_rpm.sh $prep_arg); then
+        echo "[package.sh]   FAILED: prep_for_rpm.sh $prep_arg"
+        return 1
+    fi
+
+    local tarball="$HERE/$project_dir/rpm-tarballs/${tarball_name}-${SYSTEM}.tar.gz"
+    if [[ ! -f "$tarball" ]]; then
+        echo "[package.sh]   ERROR: expected tarball not found: $tarball"
+        return 1
+    fi
+    cp "$tarball" "$TOPDIR/SOURCES/"
+    cp "$HERE/$project_dir/$spec_file" "$TOPDIR/SPECS/"
+    cp "$INCS"/*.inc "$TOPDIR/SPECS/"
+
+    echo "[package.sh]   rpmbuild -bb $spec_file"
+    if ! (cd "$TOPDIR/SPECS" && rpmbuild -bb --define "_topdir $TOPDIR" \
+            "${extra_defines[@]+"${extra_defines[@]}"}" "$spec_file"); then
+        echo "[package.sh]   FAILED: rpmbuild -bb $spec_file"
+        return 1
+    fi
+}
+
+package_qt6() {
+    echo "[package.sh] === Qt6 ($SYSTEM) ==="
+    build_one_rpm Qt6 "" qt6 qt6-tar.spec "${COMPILER_DEFINE[@]}"
+}
+
+package_paraview() {
+    echo "[package.sh] === Paraview ($SYSTEM) ==="
+    local rc=0
+    build_one_rpm Paraview paraview paraview-install paraview6-tar.spec \
+        "${COMPILER_DEFINE[@]}" || rc=1
+    build_one_rpm Paraview paraview-osmesa paraview-osmesa-install paraview6-osmesa-tar.spec \
+        "${COMPILER_DEFINE[@]}" "${MPI_DEFINE[@]}" || rc=1
+    return $rc
+}
+
+package_vtk() {
+    echo "[package.sh] === VTK ($SYSTEM) ==="
+    local rc=0
+    build_one_rpm VTK vtk vtk-install vtk-tar.spec "${COMPILER_DEFINE[@]}" || rc=1
+    build_one_rpm VTK vtk-osmesa vtk-osmesa-install vtk-osmesa-tar.spec \
+        "${COMPILER_DEFINE[@]}" "${MPI_DEFINE[@]}" || rc=1
+    return $rc
+}
+
+package_visit() {
+    echo "[package.sh] === Visit ($SYSTEM) ==="
+    build_one_rpm Visit "" visit-install visit-tar.spec "${VISIT_COMPILER_DEFINE[@]}"
+}
+
+RC=0
+case "$APP" in
+    qt6)      package_qt6      || RC=1 ;;
+    paraview) package_paraview || RC=1 ;;
+    vtk)      package_vtk      || RC=1 ;;
+    visit)    package_visit    || RC=1 ;;
+    all)
+        package_qt6;      [[ $? -ne 0 ]] && RC=1
+        package_paraview; [[ $? -ne 0 ]] && RC=1
+        package_vtk;      [[ $? -ne 0 ]] && RC=1
+        package_visit;    [[ $? -ne 0 ]] && RC=1
+        ;;
+    *)
+        echo "Usage: $0 [qt6|paraview|vtk|visit|all]"
+        exit 1
+        ;;
+esac
+
+echo ""
+echo "[package.sh] Done: $SYSTEM/$APP (exit $RC)"
+exit $RC

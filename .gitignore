@@ -11,3 +11,11 @@ install/**/*
 .DS_Store
 .fuse_hidden*
 ._*
+
+# incs/ is a local, per-developer copy of each TACC system's own shared RPM
+# macro includes (rpm-dir.inc, compiler-defines.inc, etc. -- see package.sh's
+# header comment) plus this repo's own private test-tree paths baked into
+# incs/s3/. Not this repo's to own or version -- copy it in locally from
+# each site's real RPM SPECS dir when needed.
+incs/
+incs.tar
