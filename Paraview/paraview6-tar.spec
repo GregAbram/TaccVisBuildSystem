@@ -228,6 +228,12 @@ prepend_path(    "PATH",                pathJoin(pkg_dir, "bin"))
 -- unneeded, and setting it risks two-way shadowing against other loaded
 -- modules' own LD_LIBRARY_PATH. See ../RPM-PACKAGING-NOTES.md, "Modulefile:
 -- don't set LD_LIBRARY_PATH".
+-- Without this, Qt's font engine finds no fonts at all and renders text as
+-- boxes/tofu instead of glyphs -- confirmed against a real install. Same
+-- value this system's own Paraview/stampede3/stampede3.env exports; the
+-- older stage.sh staging approach carried this into its generated wrapper,
+-- but this RPM modulefile never did.
+setenv(          "QT_QPA_FONTDIR",       "/usr/share/fonts/dejavu-sans-fonts")
 prepend_path(    "MODULEPATH",         "%{MODULE_PREFIX}/%{pkg_base_name}%{pkg_version}/modulefiles")
 
 setenv( "%{MODULE_VAR}_DIR",            pkg_dir)

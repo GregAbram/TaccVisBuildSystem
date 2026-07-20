@@ -260,6 +260,14 @@ prepend_path(    "PATH",                pathJoin(pkg_dir, "bin"))
 -- own binaries don't need it (their RUNPATH is $ORIGIN-relative), but
 -- downstream consumers do.
 prepend_path(    "LD_LIBRARY_PATH",     pathJoin(pkg_dir, "lib"))
+-- Without this, Qt's font engine finds no fonts at all and renders text as
+-- boxes/tofu instead of glyphs -- confirmed against a real install (see
+-- Paraview/paraview6-tar.spec's modulefile for the same fix, needed there
+-- too since that variant bundles its own Qt6 and doesn't load this
+-- module). Same value this system's own Qt6/stampede3/stampede3.env
+-- exports. Set here so every qt6-loading consumer (VTK's GUI variant)
+-- inherits it transitively instead of each duplicating it.
+setenv(          "QT_QPA_FONTDIR",       "/usr/share/fonts/dejavu-sans-fonts")
 prepend_path(    "MODULEPATH",         "%{MODULE_PREFIX}/%{pkg_base_name}%{pkg_version}/modulefiles")
 
 setenv( "%{MODULE_VAR}_DIR",            pkg_dir)

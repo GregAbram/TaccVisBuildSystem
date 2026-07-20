@@ -236,6 +236,10 @@ prepend_path(    "PATH",                pathJoin(pkg_dir, "bin"))
 -- No LD_LIBRARY_PATH here, deliberately -- see paraview6-tar.spec's
 -- modulefile comment / ../RPM-PACKAGING-NOTES.md, "Modulefile: don't set
 -- LD_LIBRARY_PATH".
+-- Same font-rendering fix as paraview6-tar.spec's modulefile (boxes/tofu
+-- instead of glyphs without it) -- harmless here even for headless
+-- server-side rendering, and cheap to keep consistent.
+setenv(          "QT_QPA_FONTDIR",       "/usr/share/fonts/dejavu-sans-fonts")
 prepend_path(    "MODULEPATH",         "%{MODULE_PREFIX}/%{pkg_base_name}%{pkg_version}/modulefiles")
 
 setenv( "%{MODULE_VAR}_DIR",            pkg_dir)
