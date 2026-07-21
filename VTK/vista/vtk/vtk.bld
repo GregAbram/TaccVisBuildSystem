@@ -46,6 +46,19 @@ source "$PARAVIEW_DIR/$SYSTEM/$SYSTEM.env"
 
 PY3_EXECUTABLE=/usr/bin/python3
 PY3_INCLUDE_DIR="$("$PY3_EXECUTABLE" -c 'import sysconfig; print(sysconfig.get_paths()["include"])')"
+# Python3_LIBRARY pinned alongside EXECUTABLE/INCLUDE_DIR to complete CMake's
+# "Artifacts Specification" triad for FindPython3 — with all three hints
+# present, FindPython3 trusts them directly instead of running its own
+# auto-detection. Needed because auto-detection was crashing VTK's real
+# configure ("list GET given empty list" in _python_get_version, Support.cmake
+# ~L761) despite EXECUTABLE/INCLUDE_DIR already being pinned; isolated repros
+# of the same find_package(Python3 COMPONENTS Interpreter Development.Module
+# OPTIONAL_COMPONENTS Development.Embed) call — with and without vista.env's
+# module stack (incl. xalt) — never reproduced the crash, so the trigger is
+# something specific to VTK's own CMakeLists tree (likely global CMake state
+# left by an earlier find_package call) rather than this call in isolation.
+# /usr/lib64/libpython3.9.so confirmed present on vista (2026-07-21).
+PY3_LIBRARY="$("$PY3_EXECUTABLE" -c 'import sysconfig,os; print(os.path.join(sysconfig.get_config_var("LIBDIR"), sysconfig.get_config_var("LDLIBRARY")))')"
 
 # hdf5/netcdf/eigen are TACC modules here, not vendored — see ../NOTES.md.
 # Versions common to all four systems for hdf5/netcdf/eigen.
@@ -127,6 +140,7 @@ cmake "$VTK_SRC" \
   -DVTK_WRAP_PYTHON=ON \
   -DPython3_EXECUTABLE="$PY3_EXECUTABLE" \
   -DPython3_INCLUDE_DIR="$PY3_INCLUDE_DIR" \
+  -DPython3_LIBRARY="$PY3_LIBRARY" \
   -DVTK_MODULE_USE_EXTERNAL_VTK_hdf5=ON \
   -DVTK_MODULE_USE_EXTERNAL_VTK_netcdf=ON \
   -DVTK_MODULE_USE_EXTERNAL_VTK_eigen=ON \
