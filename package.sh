@@ -1,19 +1,24 @@
 #!/bin/bash
-# package.sh — top-level RPM packaging dispatcher for TaccVisBuildSystem
+# package.sh — Part 2 of the RPM packaging workflow: local test rpmbuild.
 #
-# For each requested app: stages its already-built install tree into an RPM
-# source tarball (that project's own prep_for_rpm.sh), copies it plus the
-# matching *-tar.spec into the RPM topdir's SPECS/SOURCES, then runs
-# rpmbuild -bb. Does NOT install the resulting RPMs -- that's a separate,
-# more consequential step left to the operator (see incs/rpm-dir.inc /
-# RPM-PACKAGING-NOTES.md for the difference between a private test rpmdb
-# and a real system one).
+# For each requested app: takes the tarball + spec already staged by
+# stage-rpm.sh (Part 1, in <Project>/rpm-tarballs/), copies them plus the
+# matching incs/*.inc into the RPM topdir's SOURCES/SPECS, then runs
+# rpmbuild -bb. Purely a local sanity check before shipping the same
+# tarball+spec (produced by stage-rpm.sh, not by this script) to whatever
+# host builds the official RPMs. Does NOT install the resulting RPMs --
+# that's a separate, more consequential step left to the operator (see
+# incs/rpm-dir.inc / RPM-PACKAGING-NOTES.md for the difference between a
+# private test rpmdb and a real system one).
 #
 # Usage:
+#   bash stage-rpm.sh [app]               # Part 1 -- run this first
 #   bash package.sh [qt6|paraview|vtk|visit|all]
 #   SYSTEM=ls6 bash package.sh vtk        # override system detection
 #
 # Requires:
+#   - <Project>/rpm-tarballs/{tarball,spec} already staged by stage-rpm.sh
+#     for each app being packaged.
 #   - incs/<system-dir>/*.inc -- this repo's local copy of each TACC system's
 #     OWN shared RPM macro includes (they genuinely differ system to system:
 #     different _topdir, different available compiler/MPI version flags --
@@ -117,27 +122,23 @@ case "$SYSTEM" in
 esac
 
 # ── Generic build-one-RPM helper ────────────────────────────────────────────
-# project_dir: e.g. "Qt6"          prep_arg: arg to that project's own
-# tarball_name: e.g. "qt6"                    prep_for_rpm.sh, "" for none
-# spec_file: e.g. "qt6-tar.spec"
+# project_dir: e.g. "Qt6"          tarball_name: e.g. "qt6"
+# spec_file: e.g. "qt6-tar.spec"   -- both must already be staged by
+#                                     stage-rpm.sh in <project_dir>/rpm-tarballs/
 build_one_rpm() {
-    local project_dir="$1" prep_arg="$2" tarball_name="$3" spec_file="$4"
-    shift 4
+    local project_dir="$1" tarball_name="$2" spec_file="$3"
+    shift 3
     local extra_defines=("$@")
 
-    echo "[package.sh]   prep_for_rpm.sh ${prep_arg:-(no arg)}"
-    if ! (cd "$HERE/$project_dir" && bash prep_for_rpm.sh $prep_arg); then
-        echo "[package.sh]   FAILED: prep_for_rpm.sh $prep_arg"
-        return 1
-    fi
-
     local tarball="$HERE/$project_dir/rpm-tarballs/${tarball_name}-${SYSTEM}.tar.gz"
-    if [[ ! -f "$tarball" ]]; then
-        echo "[package.sh]   ERROR: expected tarball not found: $tarball"
+    local staged_spec="$HERE/$project_dir/rpm-tarballs/$spec_file"
+    if [[ ! -f "$tarball" || ! -f "$staged_spec" ]]; then
+        echo "[package.sh]   ERROR: staged tarball/spec not found for $project_dir ($tarball_name)."
+        echo "[package.sh]          Run 'bash stage-rpm.sh' (Part 1) for this app first."
         return 1
     fi
     cp "$tarball" "$TOPDIR/SOURCES/"
-    cp "$HERE/$project_dir/$spec_file" "$TOPDIR/SPECS/"
+    cp "$staged_spec" "$TOPDIR/SPECS/"
     cp "$INCS"/*.inc "$TOPDIR/SPECS/"
 
     echo "[package.sh]   rpmbuild -bb $spec_file"
@@ -150,15 +151,15 @@ build_one_rpm() {
 
 package_qt6() {
     echo "[package.sh] === Qt6 ($SYSTEM) ==="
-    build_one_rpm Qt6 "" qt6 qt6-tar.spec "${COMPILER_DEFINE[@]}"
+    build_one_rpm Qt6 qt6 qt6-tar.spec "${COMPILER_DEFINE[@]}"
 }
 
 package_paraview() {
     echo "[package.sh] === Paraview ($SYSTEM) ==="
     local rc=0
-    build_one_rpm Paraview paraview paraview-install paraview6-tar.spec \
+    build_one_rpm Paraview paraview-install paraview6-tar.spec \
         "${COMPILER_DEFINE[@]}" || rc=1
-    build_one_rpm Paraview paraview-osmesa paraview-osmesa-install paraview6-osmesa-tar.spec \
+    build_one_rpm Paraview paraview-osmesa-install paraview6-osmesa-tar.spec \
         "${COMPILER_DEFINE[@]}" "${MPI_DEFINE[@]}" || rc=1
     return $rc
 }
@@ -166,15 +167,15 @@ package_paraview() {
 package_vtk() {
     echo "[package.sh] === VTK ($SYSTEM) ==="
     local rc=0
-    build_one_rpm VTK vtk vtk-install vtk-tar.spec "${COMPILER_DEFINE[@]}" || rc=1
-    build_one_rpm VTK vtk-osmesa vtk-osmesa-install vtk-osmesa-tar.spec \
+    build_one_rpm VTK vtk-install vtk-tar.spec "${COMPILER_DEFINE[@]}" || rc=1
+    build_one_rpm VTK vtk-osmesa-install vtk-osmesa-tar.spec \
         "${COMPILER_DEFINE[@]}" "${MPI_DEFINE[@]}" || rc=1
     return $rc
 }
 
 package_visit() {
     echo "[package.sh] === Visit ($SYSTEM) ==="
-    build_one_rpm Visit "" visit-install visit-tar.spec "${VISIT_COMPILER_DEFINE[@]}"
+    build_one_rpm Visit visit-install visit-tar.spec "${VISIT_COMPILER_DEFINE[@]}"
 }
 
 RC=0
