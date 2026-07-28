@@ -231,7 +231,12 @@ load("$MPI_MODULE")
 -- Create environment variables.
 local pkg_dir           = "%{INSTALL_DIR}"
 
-family("%{pkg_base_name}")
+-- Deliberately shares "paraview"'s family, not this package's own
+-- pkg_base_name ("paraview-osmesa") -- loading paraview-osmesa should
+-- supplant an already-loaded paraview (GUI) module and vice versa, same as
+-- the prior hand-maintained paraview-osmesa-5.12.0.spec on Stampede3 did
+-- (confirmed 2026-07-28: its modulefile hardcodes family("paraview") too).
+family("paraview")
 prepend_path(    "PATH",                pathJoin(pkg_dir, "bin"))
 -- No LD_LIBRARY_PATH here, deliberately -- see paraview6-tar.spec's
 -- modulefile comment / ../RPM-PACKAGING-NOTES.md, "Modulefile: don't set

@@ -250,7 +250,14 @@ load("gcc/13.2.0")
 -- children of pkg_dir -- see the PERCENTinstall cp -a note above.
 local pkg_dir           = "%{INSTALL_DIR}"
 
-family("%{pkg_base_name}")
+-- Deliberately shares "vtk"'s family, not this package's own pkg_base_name
+-- ("vtk-osmesa") -- same reasoning as Paraview/paraview6-osmesa-tar.spec:
+-- loading vtk-osmesa should supplant an already-loaded vtk (GUI) module and
+-- vice versa. Applied by analogy with paraview/paraview-osmesa's confirmed
+-- site convention (Stampede3's legacy paraview-osmesa-5.12.0.spec hardcodes
+-- family("paraview")) -- no equivalent legacy vtk-osmesa spec found to
+-- confirm directly, so double check this is actually the desired behavior.
+family("vtk")
 prepend_path(    "PATH",                pathJoin(pkg_dir, "bin"))
 -- libOSMesa.so is dlopen'd at runtime, not linked -- no RPATH mechanism
 -- can cover it regardless of how clean the rest of this install is, so
