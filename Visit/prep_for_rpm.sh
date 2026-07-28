@@ -130,12 +130,17 @@ LIBDIR="$STAGE/$VERSION_DIR/linux-x86_64/lib"
 # spec's modulefile deliberately sets no LD_LIBRARY_PATH (see
 # visit-tar.spec) -- so it has to be physically bundled in, same as Qt6's
 # own prep_for_rpm.sh bundles its rpm2cpio xcb-util deps.
-QT6_DBUS="$HERE/../Qt6/build/$SYSTEM/qt6/lib/libQt6DBus.so.6"
-if [[ -f "$QT6_DBUS" ]]; then
-    echo "  bundling libQt6DBus.so.6 (missing from build_visit's own install, needed by libQt6Gui.so.6)"
-    cp -a "$QT6_DBUS" "$LIBDIR/"
+QT6_LIBDIR="$HERE/../Qt6/build/$SYSTEM/qt6/lib"
+if [[ -f "$QT6_LIBDIR/libQt6DBus.so.6" ]]; then
+    # Copy the whole libQt6DBus.so* family, not just the .so.6 name -- that's
+    # a symlink to the real libQt6DBus.so.6.8.3, and `cp -a` on a single
+    # symlink copies the link itself, not its target, leaving a dangling
+    # link in $LIBDIR (confirmed 2026-07-28: exactly this happened on a real
+    # install). Matches Qt6/prep_for_rpm.sh's own *.so* glob bundling.
+    echo "  bundling libQt6DBus.so* (missing from build_visit's own install, needed by libQt6Gui.so.6)"
+    cp -a "$QT6_LIBDIR"/libQt6DBus.so* "$LIBDIR/"
 else
-    echo "  WARNING: $QT6_DBUS not found -- libQt6Gui.so.6 and its dependents will fail to load"
+    echo "  WARNING: $QT6_LIBDIR/libQt6DBus.so.6 not found -- libQt6Gui.so.6 and its dependents will fail to load"
 fi
 
 echo "  stripping vestigial /work RPATH entries + backfilling \$ORIGIN..."
