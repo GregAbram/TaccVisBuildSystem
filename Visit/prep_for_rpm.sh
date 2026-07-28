@@ -118,6 +118,26 @@ if [[ -z "$VERSION_DIR" || "$VERSION_DIR" == "." ]]; then
 fi
 echo "  version dir: $VERSION_DIR"
 
+LIBDIR="$STAGE/$VERSION_DIR/linux-x86_64/lib"
+
+# libQt6DBus.so.6 -- confirmed missing 2026-07-28 via ldd against a real
+# installed module on stampede3: libQt6Gui.so.6 (and everything that
+# transitively depends on it -- OpenGL, OpenGLWidgets, PrintSupport, Svg,
+# UiTools, Widgets, XcbQpa) needs it, but build_visit's own install step
+# never copies it into install/<version>/linux-x86_64/lib/, even though
+# VisIt was built against the promoted Qt6 (which has it). Unlike Paraview's
+# fixup_bundle, there's no general dependency-closure step here, and this
+# spec's modulefile deliberately sets no LD_LIBRARY_PATH (see
+# visit-tar.spec) -- so it has to be physically bundled in, same as Qt6's
+# own prep_for_rpm.sh bundles its rpm2cpio xcb-util deps.
+QT6_DBUS="$HERE/../Qt6/build/$SYSTEM/qt6/lib/libQt6DBus.so.6"
+if [[ -f "$QT6_DBUS" ]]; then
+    echo "  bundling libQt6DBus.so.6 (missing from build_visit's own install, needed by libQt6Gui.so.6)"
+    cp -a "$QT6_DBUS" "$LIBDIR/"
+else
+    echo "  WARNING: $QT6_DBUS not found -- libQt6Gui.so.6 and its dependents will fail to load"
+fi
+
 echo "  stripping vestigial /work RPATH entries + backfilling \$ORIGIN..."
 clean_rpaths "$STAGE/$VERSION_DIR/linux-x86_64"
 

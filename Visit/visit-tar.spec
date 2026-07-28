@@ -251,6 +251,12 @@ local pkg_dir           = "%{INSTALL_DIR}"
 
 family("%{pkg_base_name}")
 prepend_path(    "PATH",                pathJoin(pkg_dir, "bin"))
+-- Without this, Qt's font engine finds no fonts at all and renders text as
+-- boxes/tofu instead of glyphs -- confirmed 2026-07-28 against a real
+-- install. Same fix as Qt6/paraview6(-osmesa)-tar.spec's modulefiles, which
+-- this one didn't inherit since it doesn't load("qt6") (VisIt bundles its
+-- own Qt6 copy instead).
+setenv(          "QT_QPA_FONTDIR",       "/usr/share/fonts/dejavu-sans-fonts")
 -- No LD_LIBRARY_PATH here, deliberately -- prep_for_rpm.sh's RPATH
 -- backfill already makes it unneeded, and setting it risks two-way
 -- shadowing against other loaded modules' own LD_LIBRARY_PATH. See
