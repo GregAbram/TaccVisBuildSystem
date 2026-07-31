@@ -143,6 +143,22 @@ else
     echo "  WARNING: $QT6_LIBDIR/libQt6DBus.so.6 not found -- libQt6Gui.so.6 and its dependents will fail to load"
 fi
 
+# xcb-util/xkbcommon-x11 deps (libxcb-cursor, -icccm, -image, -keysyms,
+# -render-util, libxkbcommon-x11) -- same story as libQt6DBus.so above:
+# needed by Qt6's own libQt6XcbQpa.so.6 platform plugin (confirmed missing
+# 2026-07-28, starting with libxcb-cursor), AppStream/EPEL-only so not on
+# the base OS, rpm2cpio-extracted by Qt6/setup_deps.sh but never copied
+# into build_visit's install. Bundle the whole deps dir wholesale, same as
+# Qt6/prep_for_rpm.sh's own DEPSDIR step, rather than chasing these one
+# library at a time.
+QT6_DEPSDIR="$HERE/../Qt6/sources/$SYSTEM/deps/usr/lib64"
+if [[ -d "$QT6_DEPSDIR" ]]; then
+    echo "  bundling rpm2cpio xcb-util/xkbcommon-x11 deps into lib/ ($(find "$QT6_DEPSDIR" -maxdepth 1 -name '*.so*' | wc -l) files)"
+    cp -a "$QT6_DEPSDIR"/*.so* "$LIBDIR/"
+else
+    echo "  WARNING: $QT6_DEPSDIR not found -- libQt6XcbQpa.so.6 will be missing its runtime deps"
+fi
+
 echo "  stripping vestigial /work RPATH entries + backfilling \$ORIGIN..."
 clean_rpaths "$STAGE/$VERSION_DIR/linux-x86_64"
 

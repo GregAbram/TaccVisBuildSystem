@@ -182,8 +182,33 @@ cat > $RPM_BUILD_ROOT/%{INSTALL_DIR}/bin/default_servers.pvsc << 'EOF'
 </Servers>
 EOF
 
-cat > $RPM_BUILD_ROOT/%{INSTALL_DIR}/bin/pv-parallel-startup << 'EOF'
+# pv-parallel-startup below needs the matching MPI module explicitly loaded
+# for ibrun -- same per-system derivation as paraview6-osmesa-tar.spec's own
+# modulefile (keep in sync with that spec's MPI_MODULE case and with
+# Paraview/$TACC_SYSTEM/$TACC_SYSTEM.env, which is what pvserver was
+# actually built against).
+TACC_SYSTEM=%{tacc_system}
+if [ "$TACC_SYSTEM" = "unknown" ]; then
+  echo "ERROR: unknown TACC system"; exit 1
+fi
+
+case $TACC_SYSTEM in
+  frontera) MPI_MODULE="impi/21.9.0"    ;;
+  ls6)      MPI_MODULE="impi/21.12"     ;;
+  stampede3) MPI_MODULE="impi/21.9"     ;;
+  vista)    MPI_MODULE="openmpi/5.0.5"  ;;
+esac
+
+cat > $RPM_BUILD_ROOT/%{INSTALL_DIR}/bin/pv-parallel-startup << EOF
 #! /bin/bash
+# Confirmed 2026-07-28 against a real launch on Stampede3: paraview-osmesa's
+# own modulefile load()s \$MPI_MODULE too, but that alone isn't reliable
+# enough in this script's context -- explicitly unload paraview (the GUI
+# module this script ships inside of may already be loaded in the calling
+# shell) and load the matching MPI module before paraview-osmesa, rather
+# than relying on Lmod's family-swap or paraview-osmesa's own load() alone.
+module unload paraview > /dev/null 2>&1
+module load $MPI_MODULE > /dev/null 2>&1
 module load paraview-osmesa > /dev/null 2>&1
 ibrun pvserver > /dev/null 2>&1
 EOF
