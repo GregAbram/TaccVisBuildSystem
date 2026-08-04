@@ -189,6 +189,22 @@ export PATH="$TaccVisBuildSystem/Paraview/sources/ls6/tools/bin:$PATH"
 before running `stage-rpm.sh` there, or each project's `prep_for_rpm.sh` exits
 early with "ERROR: patchelf not found in PATH."
 
+**Vista has the same gap (found 2026-08-04): no system `patchelf` at all**
+(unlike ls6, where a broken/segfaulting one exists). Also no aarch64 RPM was
+staged for chrpath the way ls6 has one for x86_64, so `Paraview/vista/setup_deps.sh`
+now builds patchelf 0.18.0 from source into `sources/vista/tools/` (plain
+autotools build, no arch-specific code, so this just works on aarch64 — no
+segfault-on-large-ELFs issue observed yet, so no chrpath fallback wrapper was
+added; add one mirroring ls6/pv.bld's if that turns out to be needed). Run
+`bash setup_deps.sh` on vista to build it, then:
+
+```bash
+export PATH="$TaccVisBuildSystem/Paraview/sources/vista/tools/bin:$PATH"
+```
+
+before running `stage-rpm.sh` there, or each project's `prep_for_rpm.sh` exits
+early with "ERROR: patchelf not found in PATH."
+
 ---
 
 ## Modulefile: don't set `LD_LIBRARY_PATH`
