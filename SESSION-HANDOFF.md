@@ -3,6 +3,165 @@
 Written as a checkpoint in case this session needs to restart. Covers what
 exists, what was decided, and exactly what's in progress right now.
 
+**READ THIS FIRST — most recent work (2026-08-04):** see "RPM packaging
+round" immediately below for the current state and an exact punch list for
+tomorrow. Everything after that section is older context, preserved as-is.
+
+## RPM packaging round (2026-08-04) — two real corruption bugs found and fixed, rebuild in progress
+
+Started from: Vista's VTK GUI build had been crashing in CMake's
+`FindPython3` (`list GET given empty list` in `_python_get_version`) despite
+`Python3_EXECUTABLE`/`Python3_INCLUDE_DIR` already pinned. Turned into a full
+pass through git convergence, RPM packaging tooling, and two genuine,
+previously-unknown bugs in `clean_rpaths()` and VisIt's bundled LLVM — both
+now fixed and pushed, one rebuild (Vista/VisIt) still in flight as this
+session ends.
+
+**Git state — all four clones converged.** Frontera/LS6/Stampede3/Vista had
+drifted apart (different HEADs, Vista had an unpushed commit). Rebased/pulled
+everyone onto a single line; all four are now at `83034f1`, in order:
+`8ad4cde` (Vista VTK Python3_LIBRARY fix) → `cda2080` → `eae1095` → `0105a5b`
+(patchelf/chrpath promoted to top-level `tools/`) → `f2ff325` (Release number
+now overridable) → `36c57e8` (Vista LLVM target fix) → `83034f1`
+(`clean_rpaths()` fix). Stray `build-*.err/.out` Slurm logs and Vista's `tt/`
+scratch dir were deliberately left alone in all four working trees.
+
+**Vista's VTK GUI**: fixed and rebuilt clean. The crash needed a third CMake
+hint (`-DPython3_LIBRARY=...`, alongside the existing `EXECUTABLE`/
+`INCLUDE_DIR` pins) to complete what the commit calls CMake's "Artifacts
+Specification" triad — with all three present, `FindPython3` trusts them
+directly instead of re-running its own auto-detection, which is what was
+crashing. Root trigger was never pinned down (isolated repros never
+reproduced it), but the workaround eliminates the code path entirely.
+Confirmed via `CMakeCache.txt` (`Python3_LIBRARY` actually set) and a
+populated `vtk-install/lib64/python3.9/site-packages/vtkmodules`.
+`vtk-osmesa` was untouched — it never had this hint gap and its build log
+shows no crash signature.
+
+**`patchelf`/`chrpath` promoted to a top-level `tools/` project**
+(`0105a5b`). Previously lived under `Paraview/sources/{system}/tools/` even
+though all four projects' `prep_for_rpm.sh` depend on it and ls6's `pv.bld`
+needs it at build time too (paraview-superbuild's own `fixup_bundle.unix.py`
+calls it directly) — same situation Qt6 was promoted out of `Paraview/` for
+earlier. `tools/setup_deps.sh` builds `patchelf` 0.18.0 (+ a chrpath
+fallback wrapper on ls6, where any patchelf version segfaults on large
+ELFs) into `tools/build/$SYSTEM/bin/`; no-ops on Frontera/Stampede3, which
+have a working system `patchelf`. Every `prep_for_rpm.sh` now auto-prepends
+that path to `PATH` if present — no more manual `export PATH=...`. LS6's
+already-built binaries were relocated (no rebuild needed); Vista's were
+built fresh by running `tools/setup_deps.sh` there.
+
+**`Release:` is now overridable** (`f2ff325`). The five active tar-based
+specs (`vtk-tar.spec`, `vtk-osmesa-tar.spec`, `paraview6-tar.spec`,
+`paraview6-osmesa-tar.spec`, `visit-tar.spec`) had `Release: 1%{?dist}` — a
+hardcoded literal, nothing for `rpmbuild --define` to hook into. Now:
+`%{!?release_num: %define release_num 0}` / `Release: %{release_num}%{?dist}`,
+so `rpmbuild --define 'release_num N' ...` works, defaulting to `0`. The
+four legacy/superseded specs (`paraview.spec`, `paraview-osmesa.spec`,
+`paraview6.spec`, `paraview6-osmesa.spec` — `RPM-PACKAGING-NOTES.md`
+explicitly flags these as not the ones to extend) were deliberately left
+alone.
+
+**A `build-rpms.sh` script exists for driving real `rpmbuild` on each
+system's actual RPM SPECS/SOURCES tree** — delivered directly to the user as
+a file, **not committed into this repo** (it's meant to run on the real
+site build area, which may not have this repo checked out at all). Expects
+the standard `_topdir/{SPECS,SOURCES}` split (drop it in `SPECS/`, tarballs
+go in sibling `SOURCES/`), passes the `is_gcc132`/MPI `--define` flags
+`package.sh` already established per system, checks for `checkModuleSyntax`
+up front, and works around the bash-4.2 "empty array + `set -u`" bug
+(Frontera's RHEL7 ships bash 4.2). If this is needed again and lost, it'll
+need to be reconstructed from this description or asked for again — flag
+this if it comes up.
+
+**Real RPMs got built and tested** (via `stage-rpm.sh` → `build-rpms.sh` →
+copy back → `rpm2cpio`/`cpio` into a local test tree) for VTK, VTK-osmesa,
+ParaView, ParaView-osmesa, and VisIt on **Frontera, LS6, and Vista**. Qt6
+was never staged or RPM-built on any of those three — the only Qt6 tarball
+anywhere is Stampede3's, from **2026-07-22** (a prior session), and it
+predates *both* today's fixes. Stampede3's VTK/ParaView/VisIt tarballs are
+from **2026-07-28** (also a prior session) — nothing on Stampede3 was
+touched today, and it's unverified whether Stampede3's real RPM build area
+was ever exercised at all.
+
+**Bug #1 — Vista/VisIt: LLVM built with no AArch64 target at all.** Testing
+surfaced `Unable to find target for this triple (no targets are
+registered)` running VisIt on Vista. Root cause, confirmed directly against
+a real build's `llvm-6.0.1.src-build/CMakeCache.txt`
+(`LLVM_TARGETS_TO_BUILD:STRING=X86`) and `llvm-config.h`
+(`LLVM_NATIVE_TARGET` etc. all `#undef` despite
+`LLVM_DEFAULT_TARGET_TRIPLE` being `aarch64-unknown-linux-gnu`): VisIt's own
+vendored `bv_llvm.sh` (`sources/visit/src/tools/dev/scripts/bv_support/
+bv_llvm.sh`) only branches on `ppc64`/`ppc64le` vs. "everything else" (→
+`X86`) — written before `aarch64` existed as a real option. `llvmpipe`
+(Mesa's software rasterizer, which VisIt's bundled OSMesa uses, and which
+VTK-osmesa/ParaView-osmesa on Vista also depend on at runtime via `dlopen` —
+see `vtko.bld`'s own comment about reusing VisIt's Mesa build rather than
+vendoring a fourth copy) then has no backend to JIT-compile for the CPU it's
+actually running on. **Fixed** (`36c57e8`): `Visit/vista/visit.bld` now
+patches `bv_llvm.sh` (same idiom as its existing `bv_cmake.sh` patch) to add
+an `aarch64` → `AArch64` branch, before `build_visit` runs. **Needs a full
+rebuild to take effect** — the already-built LLVM's `CMakeCache.txt` is
+already baked with the wrong target list. **`bash build.sh visit -c` on
+Vista was kicked off at the end of this session — check on it first thing.**
+
+**Bug #2 — LS6: `clean_rpaths()` corrupting bundled libs it never needed to
+touch.** Running VisIt on LS6 (after `rpm2cpio`/`cpio`-installing the built
+RPM) failed with `error while loading shared libraries: libxkbcommon.so:
+ELF load command address/offset not properly aligned`. Diffed the failing
+file's `readelf -l` output against the pristine pre-patch copy in
+`Visit/sources/ls6/deps/usr/lib64/`: a *new* third `LOAD` segment had been
+added at file offset `0x41000` / vaddr `0x400000` — not congruent mod the
+segment's own 2MB alignment, which is exactly what glibc's dynamic linker
+means by that error. Root cause: `prep_for_rpm.sh`'s `clean_rpaths()`
+unconditionally backfills a `$ORIGIN` RPATH entry into *every* bundled ELF
+lacking one — including passthrough system-extracted deps that never needed
+it at all (`libxkbcommon.so`'s only `NEEDED` entry is `libc.so.6` — nothing
+in the bundle). Growing the file to fit the new RPATH string apparently
+miscomputes the new segment's placement on files using this large segment
+alignment — a known limitation class in `patchelf`/`chrpath`. **Scanned the
+whole bundle**: 12 files corrupted this way (all XCB/xkb libs +
+`libicudata`/`libicui18n`/`libicuuc`), not just the one that surfaced as a
+runtime failure. **Fixed** (`83034f1`): `clean_rpaths()` (independently
+duplicated in all four projects' `prep_for_rpm.sh` — `Paraview`, `VTK`,
+`Visit`, `Qt6`) now checks each file's own `NEEDED` entries against the set
+of sonames actually present in the bundle before backfilling, and skips
+files with no real same-bundle dependency. Validated against real data
+before shipping (`libxkbcommon.so` → skip, `libxkbcommon-x11.so` → still
+backfilled correctly, since it genuinely needs `libxkbcommon.so.0`).
+
+### Exact state as of end of session — punch list for tomorrow
+
+**Every currently staged tarball, on all four systems, predates the
+`clean_rpaths()` fix** (`83034f1`, landed 16:35 today). All are candidates
+for the same corruption; only LS6's VisIt bundle has actually been scanned
+and confirmed (12 files). Nothing on Frontera/Stampede3/Vista has been
+checked yet — recommend scanning those the same way (compare `readelf -lW`
+LOAD segment offset/vaddr congruency mod alignment) before deciding what to
+re-stage, rather than assuming.
+
+| System | VTK/ParaView build | VisIt build | Staged tarballs | Needs |
+|---|---|---|---|---|
+| Frontera | current | current | staged 11:43–11:58 today, **pre-fix** | re-`stage-rpm.sh` + re-`build-rpms.sh` for vtk/paraview/visit |
+| LS6 | current | current | staged 11:46–12:00 today, **pre-fix**, **confirmed corrupted** | same, plus discard the already-`rpm2cpio`'d test tree at `opt/apps/intel19/visit/3.5.0/...` once a fresh RPM exists — don't patch it piecemeal |
+| Stampede3 | current (untouched today) | current (untouched today) | Jul 28 (vtk/paraview/visit), Jul 22 (qt6) — all older than everything above | re-stage if/when you want Stampede3 current; unverified whether its real RPM area has ever been exercised |
+| Vista | current | **rebuild in progress** (`build.sh visit -c`, picking up the LLVM fix) | staged 12:14–12:28 today, **pre-both-fixes** | wait for the VisIt rebuild to finish, then re-`stage-rpm.sh` vtk/paraview/visit (vtk/paraview builds themselves don't need `-c`, only their staging is stale) |
+
+Qt6 itself was never staged/RPM-built anywhere except Stampede3's stale
+Jul-22 copy — out of scope unless explicitly wanted.
+
+**Also still open, not addressed this session:** Frontera's VisIt has a
+cross-repo Qt6 dependency (`EXTERNAL_QT_DIR` pointing at a **stale,
+pre-consolidation absolute path**,
+`/work2/01249/gda/PV-superbuild/TaccParaviewBuildSystem/build/frontera/qt6`
+— still exists on disk so not currently broken, but outside the current
+`TVBS.f1` checkout and never updated). `RPM-PACKAGING-NOTES.md` "point 2"
+also flags — still unverified — whether Frontera's VisIt actually bundles
+Qt6's `.so` files into its own tarball the way ParaView does, or whether it
+has a lingering absolute `RUNPATH` into that build tree; worth a `readelf
+-d` check on Frontera's `libvisitcommon.so`/`bin/visit` before trusting that
+RPM.
+
 **READ THIS FIRST — structural change (2026-07-07):** `TaccVisBuildSystem`
 is no longer a submodule superproject. Everything below describing
 Paraview/Qt6/VTK/Visit as *submodules*, TPBS/TVBS/TaccQt6BuildSystem/
