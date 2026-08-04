@@ -150,6 +150,38 @@ re-stage, rather than assuming.
 Qt6 itself was never staged/RPM-built anywhere except Stampede3's stale
 Jul-22 copy — out of scope unless explicitly wanted.
 
+**New task added 2026-08-04 (end of session): build real Qt6 RPMs for all
+four platforms.** Currently: Frontera/LS6/Vista have never had a Qt6 RPM at
+all; Stampede3's only copy is the stale 2026-07-22 tarball.
+
+That Stampede3 copy also has the `tmpmod`/`tmprpm` weirdness — `rpm2cpio`
+installs it under `tmpmod`/`tmprpm` instead of `/opt/apps` like `vtk`/
+`paraview`/`visit` do. Root cause (reasoned through, not yet directly
+confirmed): `qt6-tar.spec`'s own macro ordering is structurally identical to
+the other specs (`pkg_base_name`/`MODULE_VAR`/`pkg_version`/`tacc_system`
+all defined before `%include name-defines-noreloc.inc`, same as `vtk-tar.spec`
+etc.) — so this isn't a spec bug. Far more likely: that Jul-22 build went
+through **this repo's own `package.sh`**, which resolves `_topdir` via a
+private, per-developer `incs/` copy (gitignored, "not this repo's to own,"
+per `RPM-PACKAGING-NOTES.md`) — deliberately a *relocated test* path, as
+opposed to the real site's own `rpm-dir.inc`/`name-defines-noreloc.inc`
+(under the real `/admin/build/admin/rpms/$SYSTEM/SPECS/`) that `vtk`/
+`paraview`/`visit` were built through today via `build-rpms.sh`, which
+correctly resolved to `/opt/apps`. **So "fixing" it is really: rebuild Qt6
+through the same real-site path as everything else, not a code change.**
+
+To do this: `bash stage-rpm.sh qt6` on each of the four systems (Qt6's own
+build is already done everywhere, confirmed since before this session — see
+git log, nothing to rebuild), then extend `build-rpms.sh` with a `qt6`
+target (it currently only has `vtk`/`paraview`/`visit` — this was a
+deliberate scope cut when it was written, not an oversight, but needs
+closing now). Qt6's compiler define is the same uniform `is_gcc132 1` used
+for `vtk`/`paraview` (see `package.sh`'s own `COMPILER_DEFINE`), no MPI
+define needed (Qt6 has no MPI-linked variant). Also: `Qt6/qt6-tar.spec`
+never got the `release_num` macro treatment (`f2ff325` only touched the
+five specs already staged at the time — `qt6-tar.spec` still has the
+hardcoded `Release: 1%{?dist}`) — worth doing while touching this.
+
 **Also still open, not addressed this session:** Frontera's VisIt has a
 cross-repo Qt6 dependency (`EXTERNAL_QT_DIR` pointing at a **stale,
 pre-consolidation absolute path**,
