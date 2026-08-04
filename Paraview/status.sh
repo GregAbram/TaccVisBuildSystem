@@ -125,11 +125,12 @@ check_sources() {
     [[ -d "$SOURCES/paraview-superbuild" ]] && parts+=("pvsrc") || parts+=("${YLW}pvsrc missing${NC}")
     case "$system" in
         ls6)
-            [[ -f "$src/tools/bin/patchelf" ]] && parts+=("tools") || parts+=("${RED}tools missing${NC}")
+            [[ -f "$HERE/../tools/build/$system/bin/patchelf" ]] && parts+=("tools") || parts+=("${RED}tools missing${NC}")
             ;;
         vista)
             [[ -f "$src/deps/ispc-v1.21.0-linux.aarch64/bin/ispc" ]] && parts+=("ispc") || parts+=("${RED}ispc missing${NC}")
             [[ -d "$src/NVIDIA-OptiX-SDK-9.1.0-linux64-aarch64" ]]   && parts+=("optix") || parts+=("${YLW}optix missing${NC}")
+            [[ -f "$HERE/../tools/build/$system/bin/patchelf" ]] && parts+=("tools") || parts+=("${RED}tools missing${NC}")
             ;;
     esac
     local joined

@@ -1,0 +1,7 @@
+# Built binaries — created at runtime, never committed
+build/
+
+# macOS metadata
+.DS_Store
+.fuse_hidden*
+._*

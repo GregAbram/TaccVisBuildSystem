@@ -6,9 +6,13 @@
 #   sources/vista/deps/usr/                         XCB/xkb devel RPMs (Rocky 9 aarch64)
 #   sources/vista/deps/ispc-v1.21.0-linux.aarch64/  ISPC compiler binary
 #   sources/vista/NVIDIA-OptiX-SDK-9.1.0-*/         OptiX SDK (must be obtained separately)
-#   sources/vista/tools/                             patchelf 0.18.0, built from source (aarch64)
 #   sources/paraview-superbuild/                     ParaView superbuild git clone (shared)
 #   sources/qt-everywhere-src-6.8.3/                Qt source (shared)
+#
+# patchelf (needed by every project's prep_for_rpm.sh — vista has no system
+# patchelf at all) is no longer built here — that's a cross-project need, not
+# Paraview-specific, so it's promoted to ../../tools/setup_deps.sh. Run that
+# too, once.
 #
 # Usage: bash setup_deps.sh [--skip-pvsrc]
 #
@@ -136,27 +140,6 @@ fi
 
 cd "$TREE"
 
-# ── patchelf 0.18.0 (aarch64, built from source) ────────────────────────────
-# No system patchelf on vista, and no aarch64 RPM staged for it here (unlike
-# ls6, which has a Rocky 8 x86_64 chrpath RPM available) — build from source.
-# patchelf's own build is plain autotools, no arch-specific code, so this is
-# expected to just work on aarch64. Needed by every project's prep_for_rpm.sh
-# (clean_rpaths() step) — see ../RPM-PACKAGING-NOTES.md's patchelf-on-PATH
-# gotcha. Unlike ls6, there's no known segfault-on-large-ELFs issue here yet,
-# so no chrpath fallback wrapper is installed — if one turns out to be
-# needed, mirror ls6/pv.bld's wrapper.
-TOOLS="$SRC_SYS/tools"
-mkdir -p "$TOOLS"
-echo "[setup_deps] Building patchelf 0.18.0 (aarch64)..."
-cd "$TOOLS"
-if [[ ! -f bin/patchelf ]]; then
-    curl -fsSL https://github.com/NixOS/patchelf/releases/download/0.18.0/patchelf-0.18.0.tar.bz2 | tar xj
-    (cd patchelf-0.18.0 && ./configure --prefix="$TOOLS" && make -j4 install)
-else
-    echo "  patchelf already built"
-fi
-cd "$TREE"
-
 # ── Shared sources (locked against concurrent setup_deps on other systems) ──
 PV_SRC="$SOURCES/paraview-superbuild"
 mkdir -p "$SOURCES"
@@ -182,4 +165,4 @@ echo "[setup_deps] vista sources ready:"
 echo "  xcb deps : $DEPSDIR/usr/"
 echo "  ispc     : $ISPC_DIR/bin/ispc"
 echo "  optix    : $OPTIX_DIR  $( [[ -d $OPTIX_DIR ]] && echo '✓' || echo '← MISSING (see above)' )"
-echo "  patchelf : $TOOLS/bin/patchelf  (add to PATH before running prep_for_rpm.sh/stage-rpm.sh)"
+echo "  (patchelf: run ../../tools/setup_deps.sh separately, once)"

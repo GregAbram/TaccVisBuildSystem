@@ -15,7 +15,9 @@ TaccVisBuildSystem/
 ├── Qt6/              Qt6 build scripts, promoted/shared by Paraview and VTK
 ├── Paraview/         ParaView build scripts
 ├── Visit/            VisIt build scripts
-└── VTK/              standalone VTK build scripts
+├── VTK/              standalone VTK build scripts
+└── tools/            patchelf (+ chrpath on ls6), promoted/shared by every
+                       project's prep_for_rpm.sh and by Paraview's own build
 ```
 
 ## Usage

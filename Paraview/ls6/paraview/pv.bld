@@ -41,25 +41,18 @@ export PYTHONPATH=/tmp/py-fixup${PYTHONPATH:+:$PYTHONPATH}
 
 # ── patchelf → chrpath fallback wrapper ───────────────────────────────────
 # patchelf (any version) segfaults on ls6 when doing --set-rpath on large ELFs.
-# Wrap it: on exit 139 fall back to chrpath. Prerequisite: run setup_deps.sh first.
-TOOLS="$SOURCES/ls6/tools"
+# The paraview-superbuild's own fixup_bundle.unix.py invokes patchelf directly
+# during install, so it needs to already be on PATH here, wrapped with a
+# chrpath fallback (exit 139 -> chrpath -r). Built once by the promoted
+# ../../../tools/setup_deps.sh (cross-project need, not Paraview-specific —
+# every project's prep_for_rpm.sh needs patchelf too) — run that first.
+TOOLS="$(realpath "$HERE/../../../tools")/build/$SYSTEM"
+[[ -f "$TOOLS/bin/patchelf" ]] || {
+    echo "[pv.bld] ERROR: patchelf not found at $TOOLS/bin/patchelf"
+    echo "          build it first: cd \$TaccVisBuildSystem/tools && bash setup_deps.sh"
+    exit 1
+}
 export PATH="$TOOLS/bin:$PATH"
-if [[ ! -f "$TOOLS/bin/patchelf.real" ]]; then
-    echo "[pv.bld] Installing patchelf → chrpath fallback wrapper..."
-    mv "$TOOLS/bin/patchelf" "$TOOLS/bin/patchelf.real"
-    cat > "$TOOLS/bin/patchelf" << 'WRAPPER'
-#!/bin/bash
-_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-"${_DIR}/patchelf.real" "$@"
-_EXIT=$?
-if [[ $_EXIT -eq 139 ]] && [[ "${1:-}" == "--set-rpath" ]]; then
-    "${_DIR}/chrpath" -r "${2}" "${@: -1}" 2>/dev/null && exit 0
-    exit 0
-fi
-exit $_EXIT
-WRAPPER
-    chmod +x "$TOOLS/bin/patchelf"
-fi
 
 source "$HERE/../${SYSTEM}.env"
 [[ "${BASH_SOURCE[0]}" == "${0}" ]] && set -euo pipefail

@@ -18,8 +18,7 @@ TaccParaviewBuildSystem/
 │   ├── frontera/
 │   │   └── deps/usr/                xcb-cursor library (extracted from RPM)
 │   ├── ls6/
-│   │   ├── deps/usr/                XCB/xkb libraries (extracted from RPMs)
-│   │   └── tools/bin/               patchelf 0.18.0, chrpath 0.16
+│   │   └── deps/usr/                XCB/xkb libraries (extracted from RPMs)
 │   ├── stampede3/
 │   │   └── deps/usr/                XCB/xkb libraries (extracted from RPMs)
 │   └── vista/
@@ -50,11 +49,11 @@ TaccParaviewBuildSystem/
 │
 ├── ls6/
 │   ├── ls6.env
-│   ├── setup_deps.sh     fetch XCB RPMs, build patchelf 0.18, fetch chrpath, clone pvsrc, Qt src
-│   ├── get-tools.sh      standalone patchelf + chrpath fetcher (subset of setup_deps.sh)
+│   ├── setup_deps.sh     fetch XCB RPMs, clone pvsrc
 │   ├── qt6.bld
 │   ├── paraview/
-│   │   └── pv.bld        includes patchelf→chrpath fallback wrapper installation
+│   │   └── pv.bld        points PATH at ../../../tools/build/ls6/bin (patchelf
+│   │                     wrapper) before running the superbuild — see ../../tools/
 │   └── paraview-osmesa/
 │       └── pvo.bld       includes ldconfig + find stderr wrappers
 │
@@ -150,7 +149,7 @@ Versions are resolved dynamically by scraping the Rocky mirror directory listing
 | Qt 6.8.3 source tarball | `https://download.qt.io/archive/qt/6.8/6.8.3/single/qt-everywhere-src-6.8.3.tar.xz` |
 | ParaView superbuild | `https://gitlab.kitware.com/paraview/paraview-superbuild.git` (depth 1 + submodules) |
 
-### ls6 — built from source into `sources/ls6/tools/`
+### ls6 — built from source into `../tools/build/ls6/` (see `../tools/`)
 
 | Source | URL | Why |
 |---|---|---|
@@ -237,7 +236,7 @@ Reports each target as DONE / RUNNING? / FAILED / CONFIGURED / not started, base
 
 **Frontera — cmake version.** Qt 6.8.3 configure requires cmake ≤ 3.28 on Frontera; `qt6.bld` re-loads `cmake/3.24.2` after sourcing `frontera.env` (which loads 3.29.5 for ParaView).
 
-**ls6 — patchelf segfault.** Both patchelf 0.12 (EPEL8) and 0.18.0 segfault with `SIGSEGV` (exit 139) when doing `--set-rpath` on large ELF executables (`pvdataserver`, `pvpython`, `pvserver`) on ls6 compute nodes. `pv.bld` installs a wrapper script at `sources/ls6/tools/bin/patchelf` on first run: on exit 139 from `patchelf.real` it falls back to `chrpath -r`, which can shrink/replace rpaths without crashing.
+**ls6 — patchelf segfault.** Both patchelf 0.12 (EPEL8) and 0.18.0 segfault with `SIGSEGV` (exit 139) when doing `--set-rpath` on large ELF executables (`pvdataserver`, `pvpython`, `pvserver`) on ls6 compute nodes. `../../tools/setup_deps.sh` installs a wrapper script at `../../tools/build/ls6/bin/patchelf` (real binary moves to `patchelf.real`): on exit 139 from `--set-rpath`, it falls back to `chrpath -r`, which can shrink/replace rpaths without crashing. `pv.bld` just points `PATH` at it before running the superbuild — see `../../tools/README.md`.
 
 **ls6 OSMesa — ldconfig/find stderr.** `fixup_bundle.unix.py` aborts if `ldconfig` or `find` emit anything on stderr. On ls6, `ldconfig` always emits Dell srvadmin warnings and `find` hits an MPI symlink loop. `pvo.bld` installs `/tmp` wrapper scripts for both that filter those specific lines before `fixup_bundle` sees them.
 
@@ -297,8 +296,10 @@ Options:
 
 Outputs (into sources/{system}/):
   deps/usr/      extracted RPM tree with patched .pc files
-  tools/bin/     patchelf + chrpath  (ls6 only)
   deps/ispc-*/   ispc binary         (vista only)
+
+patchelf/chrpath moved to ../../tools/setup_deps.sh (cross-project, not
+Paraview-specific) — run that separately, once, on ls6/vista.
 
 Shared outputs (into sources/, created once):
   paraview-superbuild/

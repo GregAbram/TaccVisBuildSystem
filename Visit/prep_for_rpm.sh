@@ -54,9 +54,15 @@ if [[ "$SYSTEM" == "frontera" ]]; then
     echo "         copy — see RPM-PACKAGING-NOTES.md point 2. Untested here."
 fi
 
+# Auto-add the promoted tools/ patchelf build to PATH if present — cross-
+# project need (every project's prep_for_rpm.sh uses it), not Paraview-
+# specific, so it lives in ../tools/, not here. See ../tools/setup_deps.sh.
+TOOLS_BIN="$HERE/../tools/build/$SYSTEM/bin"
+[[ -d "$TOOLS_BIN" ]] && export PATH="$TOOLS_BIN:$PATH"
+
 command -v patchelf >/dev/null 2>&1 || {
     echo "ERROR: patchelf not found in PATH."
-    echo "  ls6 has one built at ../Paraview/sources/ls6/tools/bin/patchelf — add it to PATH,"
+    echo "  Build one: cd \$TaccVisBuildSystem/tools && bash setup_deps.sh"
     echo "  or use the system patchelf if one is available on $SYSTEM."
     exit 1
 }

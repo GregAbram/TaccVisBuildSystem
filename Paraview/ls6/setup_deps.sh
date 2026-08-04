@@ -8,8 +8,11 @@
 #
 # Sets up:
 #   sources/ls6/deps/             XCB/xkb devel RPMs extracted (for Qt xcb plugin)
-#   sources/ls6/tools/            patchelf 0.18 + chrpath (patchelf 0.12 segfaults on ls6)
 #   sources/paraview-superbuild/  ParaView superbuild git clone (shared)
+#
+# patchelf/chrpath (needed by pv.bld and every project's prep_for_rpm.sh) are
+# no longer built here — that's a cross-project need, not Paraview-specific,
+# so it's promoted to ../../tools/setup_deps.sh. Run that too, once.
 #
 # Usage: bash setup_deps.sh [--skip-pvsrc]
 set -euo pipefail
@@ -19,7 +22,6 @@ TREE="$(cd "$HERE/.."  && pwd)"           # TaccParaviewBuildSystem/
 SOURCES="$TREE/sources"
 SRC_SYS="$SOURCES/ls6"
 DEPSDIR="$SRC_SYS/deps"
-TOOLS="$SRC_SYS/tools"
 
 SKIP_PVSRC=0
 for arg in "$@"; do
@@ -130,30 +132,6 @@ _synth_pc xcb-image        "XCB image library"              "$IMAGEVER"    "xcb 
 
 cd "$TREE"
 
-# ── patchelf 0.18.0 + chrpath ─────────────────────────────────────────────
-# patchelf ≤ 0.17 (including EPEL8's 0.12) segfaults on large ELFs on ls6.
-# The pv.bld script wraps the installed patchelf binary with a chrpath
-# fallback — these binaries just need to be present in sources/ls6/tools/.
-echo "[setup_deps] Building patchelf 0.18.0..."
-cd "$TOOLS"
-if [[ ! -f bin/patchelf ]]; then
-    curl -fsSL https://github.com/NixOS/patchelf/releases/download/0.18.0/patchelf-0.18.0.tar.bz2 | tar xj
-    (cd patchelf-0.18.0 && ./configure --prefix="$TOOLS" && make -j4 install)
-else
-    echo "  patchelf already built"
-fi
-
-echo "[setup_deps] Fetching chrpath 0.16..."
-if [[ ! -f bin/chrpath ]]; then
-    curl -fsSLO https://download.rockylinux.org/pub/rocky/8/BaseOS/x86_64/os/Packages/c/chrpath-0.16-7.el8.x86_64.rpm
-    rpm2cpio chrpath-0.16-7.el8.x86_64.rpm | cpio -idmv 2>/dev/null
-    cp ./usr/bin/chrpath bin/
-else
-    echo "  chrpath already present"
-fi
-
-cd "$TREE"
-
 # ── Shared sources (locked against concurrent setup_deps on other systems) ──
 PV_SRC="$SOURCES/paraview-superbuild"
 mkdir -p "$SOURCES"
@@ -177,4 +155,4 @@ mkdir -p "$SOURCES"
 echo ""
 echo "[setup_deps] ls6 sources ready:"
 echo "  deps  : $DEPSDIR/usr/"
-echo "  tools : $TOOLS/bin/  (patchelf $(${TOOLS}/bin/patchelf --version 2>&1), chrpath)"
+echo "  (patchelf/chrpath: run ../../tools/setup_deps.sh separately, once)"

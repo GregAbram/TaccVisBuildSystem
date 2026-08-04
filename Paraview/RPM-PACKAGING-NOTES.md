@@ -170,40 +170,30 @@ done
 Re-verified end-to-end after the fix: extracted the resulting tarball to a fresh path
 and re-ran the same `env -i` + `ldd` test — 0 of 682 ELF files broken, with *no*
 environment setup needed at all (everything actually required is genuinely bundled).
-Needs `patchelf` on the RPM-build box — either the system's, or the one already built
-for ls6 at `sources/ls6/tools/bin/patchelf`.
+Needs `patchelf` on the RPM-build box — either the system's, or the one built by
+`../tools/setup_deps.sh` (promoted out of this directory 2026-08-04 — see below).
 
-**Gotcha (hit 2026-08-04): `patchelf` must be on `PATH` before running
-`prep_for_rpm.sh`/`stage-rpm.sh`, on any project.** All four projects'
-`prep_for_rpm.sh` (`Paraview`, `VTK`, `Visit`, `Qt6`) share this same
-`clean_rpaths()` step and the same `command -v patchelf` check — it's not
-Paraview-specific, even though the actual binary only gets built once, into
-`Paraview/sources/ls6/tools/bin/patchelf` (see `get-tools.sh`/`setup_deps.sh`
-above). ls6 has no usable system `patchelf` (0.12 segfaults on large ELFs —
-see `pv.bld`'s wrapper), so on ls6 specifically you must:
+**Gotcha (hit 2026-08-04, then re-architected the same day): `patchelf` isn't
+Paraview-specific.** All four projects' `prep_for_rpm.sh` (`Paraview`, `VTK`,
+`Visit`, `Qt6`) share the same `clean_rpaths()` step and the same
+`command -v patchelf` check, and originally all pointed at a copy built under
+`Paraview/sources/{system}/tools/` — a cross-project dependency living inside
+one specific project's own source tree. Promoted to a top-level `tools/`
+project instead (same move Qt6 got earlier), so it's not Paraview's to own:
 
-```bash
-export PATH="$TaccVisBuildSystem/Paraview/sources/ls6/tools/bin:$PATH"
-```
+- `bash tools/setup_deps.sh` (once per system that needs it — currently ls6
+  and vista; Frontera/Stampede3 both have a working system `patchelf`, so it
+  no-ops there) builds `tools/build/$SYSTEM/bin/patchelf`.
+- Every project's `prep_for_rpm.sh` auto-prepends `../tools/build/$SYSTEM/bin`
+  to `PATH` if it exists — no manual `export PATH=...` needed anymore.
+- ls6's `pv.bld` does the same before running the superbuild (see below for
+  why ls6 needs this at *build* time, not just packaging time).
 
-before running `stage-rpm.sh` there, or each project's `prep_for_rpm.sh` exits
-early with "ERROR: patchelf not found in PATH."
-
-**Vista has the same gap (found 2026-08-04): no system `patchelf` at all**
-(unlike ls6, where a broken/segfaulting one exists). Also no aarch64 RPM was
-staged for chrpath the way ls6 has one for x86_64, so `Paraview/vista/setup_deps.sh`
-now builds patchelf 0.18.0 from source into `sources/vista/tools/` (plain
-autotools build, no arch-specific code, so this just works on aarch64 — no
-segfault-on-large-ELFs issue observed yet, so no chrpath fallback wrapper was
-added; add one mirroring ls6/pv.bld's if that turns out to be needed). Run
-`bash setup_deps.sh` on vista to build it, then:
-
-```bash
-export PATH="$TaccVisBuildSystem/Paraview/sources/vista/tools/bin:$PATH"
-```
-
-before running `stage-rpm.sh` there, or each project's `prep_for_rpm.sh` exits
-early with "ERROR: patchelf not found in PATH."
+ls6 has no usable system `patchelf` (0.12 segfaults on large ELFs), so
+`tools/setup_deps.sh` builds 0.18.0 from source there and wraps it with a
+chrpath fallback (see `tools/README.md`). Vista has no system `patchelf` at
+all; 0.18.0 builds from source there unwrapped (aarch64, plain autotools, no
+segfault observed yet).
 
 ---
 
