@@ -74,7 +74,11 @@ mkdir -p "$OUTDIR" "$STAGE_ROOT"
 # so relative-depth math is computed against that root, matching where
 # lib/ actually lives.
 clean_rpaths() {
-    local dir="$1" f rp newrp kept reldir depth up i
+    local dir="$1" f rp newrp kept reldir depth up i bundle_sonames needs_bundle needed
+    # All sonames actually present in the bundle -- used below to skip the
+    # $ORIGIN backfill on files that have no same-bundle dependency at all.
+    bundle_sonames=$(find "$dir" -name '*.so*' -printf '%f\n' 2>/dev/null | sort -u)
+
     find "$dir" -type f \( -perm -u+x -o -name '*.so*' \) 2>/dev/null | while read -r f; do
         rp=$(patchelf --print-rpath "$f" 2>/dev/null) || continue
 
@@ -86,17 +90,41 @@ clean_rpaths() {
         fi
 
         if [[ "$rp" != *'$ORIGIN'* ]]; then
-            reldir="${f%/*}"
-            reldir="${reldir#$dir/}"
-            depth=$(echo "$reldir" | awk -F/ '{print NF}')
-            up=""
-            for ((i = 0; i < depth; i++)); do up="../$up"; done
-            kept="$rp"
-            newrp="\$ORIGIN:\$ORIGIN/${up}lib"
-            [[ -n "$kept" ]] && newrp="$newrp:$kept"
-            echo "    backfilled \$ORIGIN (had no \$ORIGIN entry): ${f#$dir/}"
-            patchelf --set-rpath "$newrp" "$f" 2>/dev/null || \
-                echo "    WARNING: could not set rpath on $f"
+            # Only backfill $ORIGIN if this file actually NEEDs something
+            # that lives in the bundle -- unconditionally backfilling into
+            # every ELF, including passthrough files with no bundled
+            # dependencies of their own (e.g. system-extracted libxkbcommon.so),
+            # can corrupt files that use a large (e.g. 2MB) LOAD segment
+            # alignment: patchelf/chrpath growing the file to fit a longer
+            # RPATH string sometimes miscomputes the new segment's placement,
+            # producing "ELF load command address/offset not properly
+            # aligned" at load time -- confirmed 2026-08-04 against a real
+            # ls6 VisIt build (12 bundled XCB/xkb/ICU libs corrupted by a
+            # backfill none of them needed in the first place).
+            needs_bundle=0
+            while IFS= read -r needed; do
+                [[ -z "$needed" ]] && continue
+                if grep -qxF "$needed" <<<"$bundle_sonames"; then
+                    needs_bundle=1
+                    break
+                fi
+            done < <(patchelf --print-needed "$f" 2>/dev/null)
+
+            if [[ "$needs_bundle" -eq 0 ]]; then
+                echo "    skipped \$ORIGIN backfill (no same-bundle NEEDED entries): ${f#$dir/}"
+            else
+                reldir="${f%/*}"
+                reldir="${reldir#$dir/}"
+                depth=$(echo "$reldir" | awk -F/ '{print NF}')
+                up=""
+                for ((i = 0; i < depth; i++)); do up="../$up"; done
+                kept="$rp"
+                newrp="\$ORIGIN:\$ORIGIN/${up}lib"
+                [[ -n "$kept" ]] && newrp="$newrp:$kept"
+                echo "    backfilled \$ORIGIN (had no \$ORIGIN entry): ${f#$dir/}"
+                patchelf --set-rpath "$newrp" "$f" 2>/dev/null || \
+                    echo "    WARNING: could not set rpath on $f"
+            fi
         fi
     done
 }
