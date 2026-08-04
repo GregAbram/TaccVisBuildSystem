@@ -173,6 +173,22 @@ environment setup needed at all (everything actually required is genuinely bundl
 Needs `patchelf` on the RPM-build box — either the system's, or the one already built
 for ls6 at `sources/ls6/tools/bin/patchelf`.
 
+**Gotcha (hit 2026-08-04): `patchelf` must be on `PATH` before running
+`prep_for_rpm.sh`/`stage-rpm.sh`, on any project.** All four projects'
+`prep_for_rpm.sh` (`Paraview`, `VTK`, `Visit`, `Qt6`) share this same
+`clean_rpaths()` step and the same `command -v patchelf` check — it's not
+Paraview-specific, even though the actual binary only gets built once, into
+`Paraview/sources/ls6/tools/bin/patchelf` (see `get-tools.sh`/`setup_deps.sh`
+above). ls6 has no usable system `patchelf` (0.12 segfaults on large ELFs —
+see `pv.bld`'s wrapper), so on ls6 specifically you must:
+
+```bash
+export PATH="$TaccVisBuildSystem/Paraview/sources/ls6/tools/bin:$PATH"
+```
+
+before running `stage-rpm.sh` there, or each project's `prep_for_rpm.sh` exits
+early with "ERROR: patchelf not found in PATH."
+
 ---
 
 ## Modulefile: don't set `LD_LIBRARY_PATH`
