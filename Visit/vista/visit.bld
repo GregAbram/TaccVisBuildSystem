@@ -79,6 +79,54 @@ if [[ -f "$BV_CMAKE_SH" ]]; then
     fi
 fi
 
+# bv_llvm.sh's LLVM_TARGETS_TO_BUILD selection only knows ppc64/ppc64le vs.
+# "everything else" (-> X86) -- predates aarch64 as a real option, so on
+# Vista it silently builds LLVM with no AArch64 codegen backend at all.
+# llvmpipe (VisIt's bundled Mesa's software rasterizer, used by the osmesa
+# variant) then fails at runtime with "Unable to find target for this
+# triple (no targets are registered)" the first time it tries to JIT for
+# the CPU it's actually running on. Confirmed 2026-08-04 via a real build's
+# llvm-6.0.1.src-build/CMakeCache.txt (LLVM_TARGETS_TO_BUILD:STRING=X86)
+# and llvm-config.h (LLVM_NATIVE_TARGET undef despite
+# LLVM_DEFAULT_TARGET_TRIPLE being aarch64-unknown-linux-gnu).
+BV_LLVM_SH="$BUILD/src/src/tools/dev/scripts/bv_support/bv_llvm.sh"
+if [[ -f "$BV_LLVM_SH" ]]; then
+    if grep -q 'uname -m)" == "aarch64"' "$BV_LLVM_SH"; then
+        echo "[visit.bld] bv_llvm.sh already patched for aarch64."
+    else
+        echo "[visit.bld] Patching bv_llvm.sh: adding aarch64 -> AArch64 LLVM_TARGETS_TO_BUILD..."
+        python3 - "$BV_LLVM_SH" <<'PYEOF'
+import sys
+path = sys.argv[1]
+with open(path) as fh:
+    src = fh.read()
+old = (
+    '    if [[ "$(uname -m)" == "ppc64" || "$(uname -m)" == "ppc64le" ]]; then\n'
+    '        llvm_opts="${llvm_opts} -DLLVM_TARGETS_TO_BUILD:STRING=PowerPC"\n'
+    '    else\n'
+    '        llvm_opts="${llvm_opts} -DLLVM_TARGETS_TO_BUILD:STRING=X86"\n'
+    '    fi\n'
+)
+new = (
+    '    if [[ "$(uname -m)" == "ppc64" || "$(uname -m)" == "ppc64le" ]]; then\n'
+    '        llvm_opts="${llvm_opts} -DLLVM_TARGETS_TO_BUILD:STRING=PowerPC"\n'
+    '    elif [[ "$(uname -m)" == "aarch64" ]]; then\n'
+    '        llvm_opts="${llvm_opts} -DLLVM_TARGETS_TO_BUILD:STRING=AArch64"\n'
+    '    else\n'
+    '        llvm_opts="${llvm_opts} -DLLVM_TARGETS_TO_BUILD:STRING=X86"\n'
+    '    fi\n'
+)
+if old in src:
+    src = src.replace(old, new, 1)
+    with open(path, "w") as fh:
+        fh.write(src)
+    print("[visit.bld] bv_llvm.sh patched.")
+else:
+    print("[visit.bld] WARN: expected LLVM_TARGETS_TO_BUILD block not found in bv_llvm.sh -- check manually.")
+PYEOF
+    fi
+fi
+
 patch_window_metrics() {
     local f="$1"
     [[ -f "$f" ]] || return 0
