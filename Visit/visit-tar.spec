@@ -283,6 +283,122 @@ EOF
 
 %{SPEC_DIR}/checkModuleSyntax $RPM_BUILD_ROOT/%{MODULE_DIR}/%{version}.lua
 
+# ── Site host profile (VisIt parallel launch via ibrun) ──────────────────
+# VisIt looks for host profiles in <version>/.visit/hosts/, alongside the
+# install, in addition to the user's own ~/.visit/hosts/ -- this is how
+# TACC's existing production VisIt installs (e.g. Frontera's real
+# gcc9_1/impi19_0/visit/3.3.3 module) ship a working parallel-launch
+# profile with zero per-user setup. Confirmed 2026-08-05 by inspecting
+# that real install directly, then verified end-to-end on a fresh Vista
+# build/test tree before folding the fix in here.
+#
+# hostAliases intentionally matches the whole *.{system}.tacc.utexas.edu
+# domain, not just compute-node hostnames -- it only controls which
+# profile auto-matches/pre-selects in the GUI, not whether ibrun/SLURM
+# actually allows the launch (that's enforced independently by whether
+# you're inside a real job allocation), so there's no reason to track
+# each system's own compute-node hostname prefix -- which isn't even
+# consistent (ls6/stampede3/frontera use "c", vista uses "i", for no
+# known reason).
+case "%{tacc_system}" in
+    frontera)  HOST_NICKNAME="TACC Frontera"  ;;
+    ls6)       HOST_NICKNAME="TACC LS6"       ;;
+    stampede3) HOST_NICKNAME="TACC Stampede3" ;;
+    vista)     HOST_NICKNAME="TACC Vista"     ;;
+    *)         HOST_NICKNAME="TACC %{tacc_system}" ;;
+esac
+HOST_ALIASES="*.%{tacc_system}.tacc.utexas.edu"
+
+mkdir -p $RPM_BUILD_ROOT/%{INSTALL_DIR}/.visit/hosts
+cat > $RPM_BUILD_ROOT/%{INSTALL_DIR}/.visit/hosts/host_tacc_%{tacc_system}.xml << EOF
+<?xml version="1.0"?>
+<Object name="MachineProfile">
+    <Field name="hostNickname" type="string">"$HOST_NICKNAME"</Field>
+    <Field name="host" type="string">"%{tacc_system}.tacc.utexas.edu"</Field>
+    <Field name="hostAliases" type="string">"$HOST_ALIASES"</Field>
+    <Field name="directory" type="string">"%{INSTALL_DIR}"</Field>
+    <Field name="shareOneBatchJob" type="bool">false</Field>
+    <Field name="sshPortSpecified" type="bool">false</Field>
+    <Field name="sshPort" type="int">22</Field>
+    <Field name="clientHostDetermination" type="string">"MachineName"</Field>
+    <Field name="manualClientHostName" type="string">""</Field>
+    <Field name="tunnelSSH" type="bool">false</Field>
+    <Object name="LaunchProfile">
+        <Field name="timeout" type="int">480</Field>
+        <Field name="numProcessors" type="int">1</Field>
+        <Field name="numNodesSet" type="bool">false</Field>
+        <Field name="numNodes" type="int">1</Field>
+        <Field name="partitionSet" type="bool">false</Field>
+        <Field name="partition" type="string"></Field>
+        <Field name="bankSet" type="bool">false</Field>
+        <Field name="bank" type="string"></Field>
+        <Field name="timeLimitSet" type="bool">false</Field>
+        <Field name="timeLimit" type="string"></Field>
+        <Field name="launchMethodSet" type="bool">false</Field>
+        <Field name="launchMethod" type="string"></Field>
+        <Field name="forceStatic" type="bool">true</Field>
+        <Field name="forceDynamic" type="bool">false</Field>
+        <Field name="active" type="bool">false</Field>
+        <Field name="arguments" type="stringVector"></Field>
+        <Field name="parallel" type="bool">false</Field>
+        <Field name="launchArgsSet" type="bool">false</Field>
+        <Field name="launchArgs" type="string">""</Field>
+        <Field name="sublaunchArgsSet" type="bool">false</Field>
+        <Field name="sublaunchArgs" type="string">""</Field>
+        <Field name="sublaunchPreCmdSet" type="bool">false</Field>
+        <Field name="sublaunchPreCmd" type="string">""</Field>
+        <Field name="sublaunchPostCmdSet" type="bool">false</Field>
+        <Field name="sublaunchPostCmd" type="string">""</Field>
+        <Field name="machinefileSet" type="bool">false</Field>
+        <Field name="machinefile" type="string">""</Field>
+        <Field name="visitSetsUpEnv" type="bool">false</Field>
+        <Field name="canDoHWAccel" type="bool">false</Field>
+        <Field name="havePreCommand" type="bool">false</Field>
+        <Field name="hwAccelPreCommand" type="string">""</Field>
+        <Field name="havePostCommand" type="bool">false</Field>
+        <Field name="hwAccelPostCommand" type="string">""</Field>
+        <Field name="profileName" type="string">"serial"</Field>
+    </Object>
+    <Object name="LaunchProfile">
+        <Field name="timeout" type="int">480</Field>
+        <Field name="numProcessors" type="int">32</Field>
+        <Field name="numNodesSet" type="bool">true</Field>
+        <Field name="numNodes" type="int">1</Field>
+        <Field name="partitionSet" type="bool">false</Field>
+        <Field name="partition" type="string"></Field>
+        <Field name="bankSet" type="bool">false</Field>
+        <Field name="bank" type="string"></Field>
+        <Field name="timeLimitSet" type="bool">false</Field>
+        <Field name="timeLimit" type="string"></Field>
+        <Field name="launchMethodSet" type="bool">true</Field>
+        <Field name="launchMethod" type="string">"ibrun"</Field>
+        <Field name="forceStatic" type="bool">true</Field>
+        <Field name="forceDynamic" type="bool">false</Field>
+        <Field name="active" type="bool">false</Field>
+        <Field name="arguments" type="stringVector"></Field>
+        <Field name="parallel" type="bool">true</Field>
+        <Field name="launchArgsSet" type="bool">false</Field>
+        <Field name="launchArgs" type="string">""</Field>
+        <Field name="sublaunchArgsSet" type="bool">false</Field>
+        <Field name="sublaunchArgs" type="string">""</Field>
+        <Field name="sublaunchPreCmdSet" type="bool">false</Field>
+        <Field name="sublaunchPreCmd" type="string">""</Field>
+        <Field name="sublaunchPostCmdSet" type="bool">false</Field>
+        <Field name="sublaunchPostCmd" type="string">""</Field>
+        <Field name="machinefileSet" type="bool">false</Field>
+        <Field name="machinefile" type="string">""</Field>
+        <Field name="visitSetsUpEnv" type="bool">true</Field>
+        <Field name="canDoHWAccel" type="bool">false</Field>
+        <Field name="havePreCommand" type="bool">false</Field>
+        <Field name="hwAccelPreCommand" type="string">""</Field>
+        <Field name="havePostCommand" type="bool">false</Field>
+        <Field name="hwAccelPostCommand" type="string">""</Field>
+        <Field name="profileName" type="string">"parallel"</Field>
+    </Object>
+    <Field name="activeProfile" type="int">1</Field>
+</Object>
+EOF
+
 %files %{PACKAGE}
   %defattr(-,root,install,)
   %{INSTALL_DIR}
