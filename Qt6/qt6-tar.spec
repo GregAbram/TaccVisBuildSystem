@@ -84,7 +84,8 @@ Version:   %{pkg_version}
 BuildRoot: /var/tmp/%{pkg_name}-%{pkg_version}-buildroot
 ########################################
 
-Release: 1%{?dist}
+%{!?release_num: %define release_num 0}
+Release: %{release_num}%{?dist}
 Packager: TACC -- gda@tacc.utexas.edu
 License: LGPL-3.0
 # Produced by Qt6/prep_for_rpm.sh from this repo's own qt6.bld output.
