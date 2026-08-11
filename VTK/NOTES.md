@@ -443,3 +443,33 @@ re-run against these fixes yet.
    actually run on Frontera itself** for `setup_deps.sh` to produce a
    working binary. **Not yet re-verified end-to-end** — fix applied,
    Frontera rebuild (from Frontera, not elsewhere) still pending.
+
+9. **Regular (GLX) `vtk` module on a Frontera node with no real GPU: `swr`
+   still useful, unlike the `vtk-osmesa` case in item 5.** Ran the
+   `test/vtk/code/cone.cxx` smoke test (built against the regular
+   `vtk` module, not `vtk-osmesa`) on a Frontera login/compute node —
+   `vtkShaderProgram` failed with `GLSL 1.50 is not supported. Supported
+   versions are: 1.10, 1.20, 1.00 ES, and 3.00 ES`. Root cause: the node's
+   only VGA device is a Matrox G200eW3 (server BMC/remote-management video,
+   2D console only, confirmed via `lspci` — not a 3D-capable GPU), so GLX
+   falls back to the base OS's ancient software Mesa, capped well below the
+   OpenGL 3.2 core / GLSL 150 context VTK's OpenGL2 backend needs.
+
+   This is a different code path from item 5 above (which is specifically
+   about what provides `libOSMesa.so` for `vtk-osmesa`'s `dlopen`) — this is
+   the regular interactive/GLX `vtk` module, which links `libGL.so.1` by
+   SONAME. `module load swr` (confirmed present: `swr/19.0.6`, `20.0.5`,
+   `21.2.5`) provides a real `libGL.so.1.5.0` built against OpenSWR;
+   prepending its lib dir (`$TACC_SWR_LIB`) to `LD_LIBRARY_PATH` before
+   running the *already-built* `cone` binary (no rebuild needed) fixed it —
+   confirmed working 2026-08-11 on a real Frontera node with a live X
+   `DISPLAY`.
+
+   Not wired into any packaged modulefile — this project's answer to "no
+   GPU" is the `vtk-osmesa`/`paraview-osmesa` variants (no `DISPLAY`
+   dependency at all), and item 5 already documents why `swr` was dropped
+   as a *build-time* dependency there (missing on ls6/stampede3/vista).
+   This is purely a manual, Frontera-only workaround for testing the
+   regular GLX-linked `vtk`/`paraview`/`visit` modules interactively on a
+   node without a real GPU — worth remembering next time this exact GLSL
+   error shows up rather than re-deriving it from scratch.
