@@ -198,10 +198,13 @@ OLD_DEPS_L=""
 [[ -n "$SAMPLE_PRL" ]] && OLD_DEPS_L="$(grep -oE '\-L"[^"]*deps/usr/lib64"' "$SAMPLE_PRL" | head -1 | sed 's/^-L"//;s/"$//')"
 
 if [[ -n "$OLD_PREFIX" ]]; then
-    find "$QT6_ROOT" \( -name '*.pc' -o -name '*.prl' \) -print0 | while IFS= read -r -d '' f; do
+    PC_PRL_LIST="$(mktemp)"
+    find "$QT6_ROOT" \( -name '*.pc' -o -name '*.prl' \) -print0 > "$PC_PRL_LIST"
+    while IFS= read -r -d '' f; do
         sed -i "s|$OLD_PREFIX|%{INSTALL_DIR}|g" "$f"
         [[ -n "$OLD_DEPS_L" ]] && sed -i "s|$OLD_DEPS_L|%{INSTALL_DIR}/lib|g" "$f"
-    done
+    done < "$PC_PRL_LIST"
+    rm -f "$PC_PRL_LIST"
     BOOTSTRAP_CMAKE="$QT6_ROOT/lib/cmake/Qt6BuildInternals/QtBuildInternalsExtra.cmake"
     [[ -f "$BOOTSTRAP_CMAKE" ]] && sed -i "s|$OLD_PREFIX|%{INSTALL_DIR}|g" "$BOOTSTRAP_CMAKE"
 else
