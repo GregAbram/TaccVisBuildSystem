@@ -151,6 +151,15 @@ case $TACC_SYSTEM in
   vista)    MPI_MODULE="openmpi/5.0.5"  ;;
 esac
 
+# DejaVu's RPM installs its fonts under a different directory name depending
+# on the OS family -- Rocky8 (ls6/vista) uses .../dejavu-sans-fonts, but
+# Frontera's RHEL7-family image uses the shorter .../dejavu instead (that
+# path doesn't exist there at all -- confirmed 2026-08-11 on a real Frontera
+# node). Only frontera has actually been checked, so only it is
+# special-cased here -- see Visit/visit-tar.spec's copy of this same fix.
+QT_FONTDIR="/usr/share/fonts/dejavu-sans-fonts"
+[ "$TACC_SYSTEM" = "frontera" ] && QT_FONTDIR="/usr/share/fonts/dejavu"
+
 #
 # Set Up Installation Directory and tmp file system
 #
@@ -245,7 +254,7 @@ prepend_path(    "PATH",                pathJoin(pkg_dir, "bin"))
 -- Same font-rendering fix as paraview6-tar.spec's modulefile (boxes/tofu
 -- instead of glyphs without it) -- harmless here even for headless
 -- server-side rendering, and cheap to keep consistent.
-setenv(          "QT_QPA_FONTDIR",       "/usr/share/fonts/dejavu-sans-fonts")
+setenv(          "QT_QPA_FONTDIR",       "$QT_FONTDIR")
 prepend_path(    "MODULEPATH",         "%{MODULE_PREFIX}/%{pkg_base_name}%{pkg_version}/modulefiles")
 
 setenv( "%{MODULE_VAR}_DIR",            pkg_dir)

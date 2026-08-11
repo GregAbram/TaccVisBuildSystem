@@ -166,6 +166,17 @@ case $TACC_SYSTEM in
   vista)     RUNTIME_MODULES='"ucc/1.7.0", "ucx/1.20.0", "xalt/3.1", "gcc/13.2.0", "openmpi/5.0.5"' ;;
 esac
 
+# DejaVu's RPM installs its fonts under a different directory name depending
+# on the OS family -- Rocky8 (ls6/vista) uses .../dejavu-sans-fonts, but
+# Frontera's RHEL7-family image uses the shorter .../dejavu instead (that
+# path doesn't exist there at all -- confirmed 2026-08-11 on a real Frontera
+# node). stampede3 is grouped with frontera elsewhere in this repo (see
+# tools/setup_deps.sh) as being on the same older OS family, so it likely
+# has the same short name, but that's unverified -- only frontera has
+# actually been checked, so only it is special-cased here.
+QT_FONTDIR="/usr/share/fonts/dejavu-sans-fonts"
+[ "$TACC_SYSTEM" = "frontera" ] && QT_FONTDIR="/usr/share/fonts/dejavu"
+
 #
 # Set Up Installation Directory and tmp file system
 #
@@ -257,7 +268,7 @@ prepend_path(    "PATH",                pathJoin(pkg_dir, "bin"))
 -- install. Same fix as Qt6/paraview6(-osmesa)-tar.spec's modulefiles, which
 -- this one didn't inherit since it doesn't load("qt6") (VisIt bundles its
 -- own Qt6 copy instead).
-setenv(          "QT_QPA_FONTDIR",       "/usr/share/fonts/dejavu-sans-fonts")
+setenv(          "QT_QPA_FONTDIR",       "$QT_FONTDIR")
 -- No LD_LIBRARY_PATH here, deliberately -- prep_for_rpm.sh's RPATH
 -- backfill already makes it unneeded, and setting it risks two-way
 -- shadowing against other loaded modules' own LD_LIBRARY_PATH. See
