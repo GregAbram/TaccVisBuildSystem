@@ -200,6 +200,15 @@ case $TACC_SYSTEM in
   vista)    MPI_MODULE="openmpi/5.0.5"  ;;
 esac
 
+# DejaVu's RPM installs its fonts under a different directory name depending
+# on the OS family -- Rocky8 (ls6/vista) uses .../dejavu-sans-fonts, but
+# Frontera's RHEL7-family image uses the shorter .../dejavu instead (that
+# path doesn't exist there at all -- confirmed 2026-08-11 on a real Frontera
+# node). Only frontera has actually been checked, so only it is
+# special-cased here -- see Visit/visit-tar.spec's copy of this same fix.
+QT_FONTDIR="/usr/share/fonts/dejavu-sans-fonts"
+[ "$TACC_SYSTEM" = "frontera" ] && QT_FONTDIR="/usr/share/fonts/dejavu"
+
 cat > $RPM_BUILD_ROOT/%{INSTALL_DIR}/bin/pv-parallel-startup << EOF
 #! /bin/bash
 # Confirmed 2026-07-28 against a real launch on Stampede3: paraview-osmesa's
@@ -259,7 +268,7 @@ prepend_path(    "PATH",                pathJoin(pkg_dir, "bin"))
 -- value this system's own Paraview/stampede3/stampede3.env exports; the
 -- older stage.sh staging approach carried this into its generated wrapper,
 -- but this RPM modulefile never did.
-setenv(          "QT_QPA_FONTDIR",       "/usr/share/fonts/dejavu-sans-fonts")
+setenv(          "QT_QPA_FONTDIR",       "$QT_FONTDIR")
 prepend_path(    "MODULEPATH",         "%{MODULE_PREFIX}/%{pkg_base_name}%{pkg_version}/modulefiles")
 
 setenv( "%{MODULE_VAR}_DIR",            pkg_dir)
