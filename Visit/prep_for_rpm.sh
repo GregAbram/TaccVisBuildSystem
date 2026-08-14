@@ -73,6 +73,76 @@ mkdir -p "$OUTDIR" "$STAGE_ROOT"
 # Called against install/<version>/linux-x86_64 specifically (see below),
 # so relative-depth math is computed against that root, matching where
 # lib/ actually lives.
+# set_rpath_verified FILE RPATH -- same job as `patchelf --set-rpath FILE
+# RPATH`, but patchelf 0.18.0 (the promoted tools/ build, needed on ls6
+# because the *system* patchelf segfaults on huge ELFs like pvserver) has its
+# own bug: when a file has NO existing RPATH/RUNPATH tag at all, adding one
+# forces it to insert a new PT_LOAD segment, and it gets that segment's
+# alignment wrong (p_offset ends up page-aligned, p_vaddr 2MB-aligned) --
+# producing the exact "ELF load command address/offset not properly aligned"
+# loader error. Confirmed 2026-08-10 against 5 real ls6 VisIt bundle files
+# (libicui18n.so.60.3, libicuuc.so.60.3, libxkbcommon-x11.so.0.0.0,
+# libxcb-image.so.0.0.0, libxcb-cursor.so.0.0.0 -- all started with zero
+# RPATH, so the $ORIGIN backfill below is what triggers it). The old system
+# patchelf (0.12) does not have this bug and handles these small files (all
+# under 3MB) fine -- it was only avoided for large ELFs. So: patch, verify
+# with eu-elflint, and if broken, redo that one file from a pristine copy
+# using the system patchelf instead.
+# is_misaligned FILE -- true if eu-elflint flags a LOAD segment alignment
+# problem. Deliberately captures eu-elflint's output into a variable and
+# pattern-matches in bash ([[ ... == *pat* ]]) instead of piping to `grep
+# -q`: `eu-elflint ... | grep -q pat` was observed to silently miss a match
+# it should have found (false negative -- the file WAS corrupted, confirmed
+# by re-running eu-elflint standalone right afterward) whenever this ran
+# nested inside clean_rpaths' find/while loop, even though the identical
+# piped check was 100% reliable stand-alone. Root cause not pinned down
+# (likely some pipe/fd timing quirk specific to this nesting depth) but
+# command-substitution capture reproduced clean across repeated trials in
+# the same nested context -- confirmed 2026-08-10.
+is_misaligned() {
+    local out
+    out="$(eu-elflint --gnu-ld "$1" 2>&1)"
+    [[ "$out" == *'not module of alignment'* ]]
+}
+
+set_rpath_verified() {
+    local f="$1" rp="$2" fname pristine cand
+    patchelf --set-rpath "$rp" "$f" 2>/dev/null || {
+        echo "    WARNING: could not set rpath on $f"
+        return 0
+    }
+
+    command -v eu-elflint >/dev/null 2>&1 || return 0
+    is_misaligned "$f" || return 0
+
+    echo "    WARNING: promoted patchelf corrupted ELF alignment on ${f#$dir/} -- retrying with system patchelf"
+    fname="$(basename "$f")"
+    pristine=""
+    for cand in "${QT6_LIBDIR:-}/$fname" "${QT6_DEPSDIR:-}/$fname" "${SRCDIR:-}/${f#$STAGE/}"; do
+        [[ -n "$cand" && -f "$cand" ]] && { pristine="$cand"; break; }
+    done
+
+    if [[ -z "$pristine" ]]; then
+        echo "    ERROR: could not find a pristine source copy of $f to retry -- left possibly broken"
+        return 0
+    fi
+    if [[ ! -x /usr/bin/patchelf ]]; then
+        echo "    ERROR: /usr/bin/patchelf not found -- left possibly broken"
+        return 0
+    fi
+
+    cp -a "$pristine" "$f"
+    /usr/bin/patchelf --set-rpath "$rp" "$f" 2>/dev/null || {
+        echo "    ERROR: system patchelf failed to set rpath on $f -- left possibly broken"
+        return 0
+    }
+    if is_misaligned "$f"; then
+        echo "    ERROR: system patchelf also corrupted $f -- left possibly broken"
+    else
+        echo "    fixed via system patchelf (/usr/bin/patchelf): ${f#$dir/}"
+    fi
+}
+
 clean_rpaths() {
     local dir="$1" f rp newrp kept reldir depth up i bundle_sonames needs_bundle needed
     # All sonames actually present in the bundle -- used below to skip the
@@ -85,8 +155,7 @@ clean_rpaths() {
         if [[ "$rp" == *"/work"* ]]; then
             rp=$(echo "$rp" | tr ':' '\n' | { grep -v '^/work' || true; } | paste -sd: -)
             echo "    stripped /work entry: ${f#$dir/}"
-            patchelf --set-rpath "$rp" "$f" 2>/dev/null || \
-                echo "    WARNING: could not set rpath on $f"
+            set_rpath_verified "$f" "$rp"
         fi
 
         if [[ "$rp" != *'$ORIGIN'* ]]; then
@@ -122,8 +191,7 @@ clean_rpaths() {
                 newrp="\$ORIGIN:\$ORIGIN/${up}lib"
                 [[ -n "$kept" ]] && newrp="$newrp:$kept"
                 echo "    backfilled \$ORIGIN (had no \$ORIGIN entry): ${f#$dir/}"
-                patchelf --set-rpath "$newrp" "$f" 2>/dev/null || \
-                    echo "    WARNING: could not set rpath on $f"
+                set_rpath_verified "$f" "$newrp"
             fi
         fi
     done
