@@ -109,11 +109,13 @@ case "$SYSTEM" in
     vista)     VISIT_COMPILER_DEFINE=(--define 'is_gcc132 1') ;;
 esac
 
-# MPI tag, osmesa/MPI variants only -- path-naming only (comp_fam_ver), not
-# the actual runtime module. Each system's own mpi-defines.inc (not
-# stampede3's) was checked directly: frontera (real impi/21.9.0), ls6 (real
-# impi/21.12), stampede3 (real impi/21.9), and vista (real openmpi/5.0.5)
-# all have an exact matching mpiV option in their own file.
+# MPI tag -- path-naming only (comp_fam_ver), not the actual runtime module.
+# Needed for the osmesa/MPI variants AND Visit (engine_par is MPI-linked
+# too, unlike Qt6/paraview6/vtk's plain GUI variants). Each system's own
+# mpi-defines.inc (not stampede3's) was checked directly: frontera (real
+# impi/21.9.0), ls6 (real impi/21.12), stampede3 (real impi/21.9), and vista
+# (real openmpi/5.0.5) all have an exact matching mpiV option in their own
+# file.
 case "$SYSTEM" in
     frontera)  MPI_DEFINE=(--define 'is_impi 1' --define 'mpiV 21_9') ;;
     ls6)       MPI_DEFINE=(--define 'is_impi 1' --define 'mpiV 21_12') ;;
@@ -175,7 +177,8 @@ package_vtk() {
 
 package_visit() {
     echo "[package.sh] === Visit ($SYSTEM) ==="
-    build_one_rpm Visit visit-install visit-tar.spec "${VISIT_COMPILER_DEFINE[@]}"
+    build_one_rpm Visit visit-install visit-tar.spec \
+        "${VISIT_COMPILER_DEFINE[@]}" "${MPI_DEFINE[@]}"
 }
 
 RC=0

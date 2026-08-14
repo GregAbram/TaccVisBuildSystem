@@ -53,6 +53,13 @@ Summary: VisIt 3.5.0 install
 
 %include rpm-dir.inc
 %include compiler-defines.inc
+%include mpi-defines.inc
+
+# VisIt's engine_par is linked against each system's module-provided MPI
+# (impi/openmpi -- see the modulefile's RUNTIME_MODULES below), same as
+# paraview6-osmesa-tar.spec/vtk-osmesa-tar.spec's MPI-linked variants --
+# needs the same mpi-defines.inc include so name-defines-noreloc.inc bakes
+# the MPI path segment into %{INSTALL_DIR}, not just the compiler one.
 
 # Which TACC system this tarball/RPM is for -- defaults to the build host's
 # own hostname (matching the hostname-sniffing already done at PERCENTinstall
