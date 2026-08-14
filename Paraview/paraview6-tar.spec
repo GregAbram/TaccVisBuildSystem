@@ -31,7 +31,12 @@ Summary: ParaView 6.1 GUI install
 # Create some macros (spec file variables)
 %define major_version 6
 %define minor_version 1
-%define micro_version 0
+# The build itself has always been pinned to paraview_SOURCE_SELECTION=6.1.1
+# (see every system's pv.bld/pvo.bld) -- 6.1.0 here was a leftover from when
+# this macro was first bumped off the old 5.13.3 versioning and never
+# updated to track the later 6.1.1 pin, which every RPM built from this
+# spec has actually contained since. Confirmed 2026-08-14.
+%define micro_version 1
 
 %define pkg_version %{major_version}.%{minor_version}.%{micro_version}
 
