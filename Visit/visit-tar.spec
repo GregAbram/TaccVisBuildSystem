@@ -53,6 +53,17 @@ Summary: VisIt 3.5.0 install
 
 %include rpm-dir.inc
 %include compiler-defines.inc
+# VisIt links against the site's own MPI module (loaded in each system's
+# visit.bld/*.env, e.g. vista.env's "module load ... openmpi/5.0.5", passed
+# to build_visit via --parallel) rather than bundling a private one the way
+# it does for Qt6/Mesa/LLVM -- so, same as paraview6-osmesa-tar.spec, the
+# install path/package name should carry the MPI version. Confirmed
+# 2026-08-11: this was simply missing here (not intentionally omitted the
+# way paraview6-tar.spec's non-osmesa variant comments it out), which is why
+# the actual installed path landed at opt/apps/gcc13/visit instead of
+# including an MPI layer like the real production TACC visit module does
+# (e.g. /home1/apps/gcc9_1/impi19_0/visit/3.3.3).
+%include mpi-defines.inc
 
 # Which TACC system this tarball/RPM is for -- defaults to the build host's
 # own hostname (matching the hostname-sniffing already done at PERCENTinstall
@@ -292,14 +303,12 @@ EOF
 # that real install directly, then verified end-to-end on a fresh Vista
 # build/test tree before folding the fix in here.
 #
-# hostAliases intentionally matches the whole *.{system}.tacc.utexas.edu
-# domain, not just compute-node hostnames -- it only controls which
-# profile auto-matches/pre-selects in the GUI, not whether ibrun/SLURM
-# actually allows the launch (that's enforced independently by whether
-# you're inside a real job allocation), so there's no reason to track
-# each system's own compute-node hostname prefix -- which isn't even
-# consistent (ls6/stampede3/frontera use "c", vista uses "i", for no
-# known reason).
+# hostAliases (and, as of 2026-08-11, the host field itself -- see below)
+# use the compute-node hostname prefix, not the whole *.{system}.tacc.utexas.edu
+# domain. All four systems' compute nodes are "c*" (confirmed 2026-08-11
+# against two real, different Vista node allocations -- c610-121 and
+# c619-092 -- after an earlier claim that vista used "i*" turned out to be
+# wrong).
 case "%{tacc_system}" in
     frontera)  HOST_NICKNAME="TACC Frontera"  ;;
     ls6)       HOST_NICKNAME="TACC LS6"       ;;
@@ -307,22 +316,59 @@ case "%{tacc_system}" in
     vista)     HOST_NICKNAME="TACC Vista"     ;;
     *)         HOST_NICKNAME="TACC %{tacc_system}" ;;
 esac
-HOST_ALIASES="*.%{tacc_system}.tacc.utexas.edu"
+HOST_ALIASES="c*.%{tacc_system}.tacc.utexas.edu"
 
+# host field itself (not just hostAliases): confirmed 2026-08-11 on a real
+# Vista node that VisIt's clientHostDetermination="MachineName" self-match
+# accepts a glob pattern here, not just an exact hostname. A profile whose
+# host is the exact compute-node name (e.g. "c619-092.vista.tacc.utexas.edu")
+# gets recognized as "this is me" and launched directly (no SSH); a static
+# name like "vista.tacc.utexas.edu" never matches any real compute node and
+# always goes through SSH, which was hanging/erroring in practice. Using the
+# same wildcard here as HOST_ALIASES gets the no-SSH local-launch behavior
+# for whichever node a job actually lands on, without per-user/per-job setup
+# -- confirmed working end-to-end (parallel engine_par launch, ibrun) against
+# a live install with this exact pattern before folding it in here.
+HOST_PATTERN="$HOST_ALIASES"
+
+# Schema note (2026-08-11): this used to match the *old* production host
+# profile format (verified 2026-08-05 against Frontera's real
+# gcc9_1/impi19_0/visit/3.3.3 module) -- but that reference predates VisIt
+# 3.5.0's own host-profile schema, which turns out to have grown a batch of
+# new fields (userName, sshCommand*, useGateway/gatewayHost, maximumNodes*/
+# maximumProcessors* at the machine level; GPUsPerNode, XArguments,
+# launchXServers, XDisplay, numThreads, constrainNodeProcs, allowableNodes,
+# allowableProcs per LaunchProfile) that the old-schema file was missing.
+# Confirmed 2026-08-11 on a real Vista node: a profile missing these new
+# fields doesn't error -- mdserver just silently never launches, no matter
+# what host/launchMethod it specifies, which is a much nastier failure mode
+# than a clean parse error. Reference for the corrected schema below: VisIt
+# 3.5.0's own Host Profiles GUI editor, used to build a working parallel
+# localhost profile on Vista, then exported and diffed against the old file
+# to find what was missing (see SESSION-HANDOFF.md).
 mkdir -p $RPM_BUILD_ROOT/%{INSTALL_DIR}/.visit/hosts
 cat > $RPM_BUILD_ROOT/%{INSTALL_DIR}/.visit/hosts/host_tacc_%{tacc_system}.xml << EOF
 <?xml version="1.0"?>
 <Object name="MachineProfile">
     <Field name="hostNickname" type="string">"$HOST_NICKNAME"</Field>
-    <Field name="host" type="string">"%{tacc_system}.tacc.utexas.edu"</Field>
+    <Field name="host" type="string">"$HOST_PATTERN"</Field>
+    <Field name="userName" type="string"></Field>
     <Field name="hostAliases" type="string">"$HOST_ALIASES"</Field>
     <Field name="directory" type="string">"%{INSTALL_DIR}"</Field>
     <Field name="shareOneBatchJob" type="bool">false</Field>
     <Field name="sshPortSpecified" type="bool">false</Field>
     <Field name="sshPort" type="int">22</Field>
+    <Field name="sshCommandSpecified" type="bool">false</Field>
+    <Field name="sshCommand" type="stringVector">"ssh" </Field>
+    <Field name="useGateway" type="bool">false</Field>
+    <Field name="gatewayHost" type="string"></Field>
     <Field name="clientHostDetermination" type="string">"MachineName"</Field>
     <Field name="manualClientHostName" type="string">""</Field>
     <Field name="tunnelSSH" type="bool">false</Field>
+    <Field name="maximumNodesValid" type="bool">false</Field>
+    <Field name="maximumNodes" type="int">1</Field>
+    <Field name="maximumProcessorsValid" type="bool">false</Field>
+    <Field name="maximumProcessors" type="int">1</Field>
     <Object name="LaunchProfile">
         <Field name="timeout" type="int">480</Field>
         <Field name="numProcessors" type="int">1</Field>
@@ -353,10 +399,14 @@ cat > $RPM_BUILD_ROOT/%{INSTALL_DIR}/.visit/hosts/host_tacc_%{tacc_system}.xml <
         <Field name="machinefile" type="string">""</Field>
         <Field name="visitSetsUpEnv" type="bool">false</Field>
         <Field name="canDoHWAccel" type="bool">false</Field>
-        <Field name="havePreCommand" type="bool">false</Field>
-        <Field name="hwAccelPreCommand" type="string">""</Field>
-        <Field name="havePostCommand" type="bool">false</Field>
-        <Field name="hwAccelPostCommand" type="string">""</Field>
+        <Field name="GPUsPerNode" type="int">1</Field>
+        <Field name="XArguments" type="string"></Field>
+        <Field name="launchXServers" type="bool">false</Field>
+        <Field name="XDisplay" type="string">:%%l</Field>
+        <Field name="numThreads" type="int">0</Field>
+        <Field name="constrainNodeProcs" type="bool">false</Field>
+        <Field name="allowableNodes" type="intVector"></Field>
+        <Field name="allowableProcs" type="intVector"></Field>
         <Field name="profileName" type="string">"serial"</Field>
     </Object>
     <Object name="LaunchProfile">
@@ -389,10 +439,14 @@ cat > $RPM_BUILD_ROOT/%{INSTALL_DIR}/.visit/hosts/host_tacc_%{tacc_system}.xml <
         <Field name="machinefile" type="string">""</Field>
         <Field name="visitSetsUpEnv" type="bool">true</Field>
         <Field name="canDoHWAccel" type="bool">false</Field>
-        <Field name="havePreCommand" type="bool">false</Field>
-        <Field name="hwAccelPreCommand" type="string">""</Field>
-        <Field name="havePostCommand" type="bool">false</Field>
-        <Field name="hwAccelPostCommand" type="string">""</Field>
+        <Field name="GPUsPerNode" type="int">1</Field>
+        <Field name="XArguments" type="string"></Field>
+        <Field name="launchXServers" type="bool">false</Field>
+        <Field name="XDisplay" type="string">:%%l</Field>
+        <Field name="numThreads" type="int">0</Field>
+        <Field name="constrainNodeProcs" type="bool">false</Field>
+        <Field name="allowableNodes" type="intVector"></Field>
+        <Field name="allowableProcs" type="intVector"></Field>
         <Field name="profileName" type="string">"parallel"</Field>
     </Object>
     <Field name="activeProfile" type="int">1</Field>

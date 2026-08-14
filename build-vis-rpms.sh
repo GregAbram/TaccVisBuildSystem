@@ -86,8 +86,11 @@ case "$SYSTEM" in
     *)         echo "ERROR: no VISIT_COMPILER_DEFINE mapping for SYSTEM=$SYSTEM"; exit 1 ;;
 esac
 
-# MPI tag, osmesa/MPI variants only (paraview-osmesa, vtk-osmesa) -- path
-# naming only (comp_fam_ver), not the actual runtime module.
+# MPI tag -- osmesa/MPI variants (paraview-osmesa, vtk-osmesa) and VisIt
+# (2026-08-11: visit-tar.spec now includes mpi-defines.inc too, since VisIt
+# links the site's own MPI module for engine_par rather than bundling one --
+# same reasoning as the osmesa variants, see visit-tar.spec's comment).
+# Path naming only (comp_fam_ver), not the actual runtime module.
 case "$SYSTEM" in
     frontera)  MPI_DEFINE=(--define 'is_impi 1' --define 'mpiV 21_9') ;;
     ls6)       MPI_DEFINE=(--define 'is_impi 1' --define 'mpiV 21_12') ;;
@@ -136,7 +139,7 @@ build_paraview() {
 }
 build_visit() {
     echo "[build-vis-rpms] === VisIt ($SYSTEM) ==="
-    build_one visit-tar.spec "visit-install-${SYSTEM}.tar.gz" "${VISIT_COMPILER_DEFINE[@]}"
+    build_one visit-tar.spec "visit-install-${SYSTEM}.tar.gz" "${VISIT_COMPILER_DEFINE[@]}" "${MPI_DEFINE[@]}"
 }
 build_qt6() {
     echo "[build-vis-rpms] === Qt6 ($SYSTEM) ==="
