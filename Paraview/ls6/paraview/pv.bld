@@ -22,14 +22,14 @@ SOURCES="$TREE/sources"
 BUILD="$TREE/build/$SYSTEM"               # TaccParaviewBuildSystem/build/ls6/
 
 # ── nproc limiter ─────────────────────────────────────────────────────────
-mkdir -p /tmp/nproc-wrapper
-printf '#!/bin/bash\necho 32\n' > /tmp/nproc-wrapper/nproc
-chmod +x /tmp/nproc-wrapper/nproc
-export PATH=/tmp/nproc-wrapper:$PATH
+mkdir -p /tmp/nproc-wrapper-$USER
+printf '#!/bin/bash\necho 32\n' > /tmp/nproc-wrapper-$USER/nproc
+chmod +x /tmp/nproc-wrapper-$USER/nproc
+export PATH=/tmp/nproc-wrapper-$USER:$PATH
 
 # ── SameFileError fix ──────────────────────────────────────────────────────
-mkdir -p /tmp/py-fixup
-cat > /tmp/py-fixup/sitecustomize.py <<'EOF'
+mkdir -p /tmp/py-fixup-$USER
+cat > /tmp/py-fixup-$USER/sitecustomize.py <<'EOF'
 import shutil as _shutil
 _orig = _shutil.copyfile
 def _safe(src, dst, **kw):
@@ -37,7 +37,7 @@ def _safe(src, dst, **kw):
     except _shutil.SameFileError: pass
 _shutil.copyfile = _safe
 EOF
-export PYTHONPATH=/tmp/py-fixup${PYTHONPATH:+:$PYTHONPATH}
+export PYTHONPATH=/tmp/py-fixup-$USER${PYTHONPATH:+:$PYTHONPATH}
 
 # ── patchelf → chrpath fallback wrapper ───────────────────────────────────
 # patchelf (any version) segfaults on ls6 when doing --set-rpath on large ELFs.
