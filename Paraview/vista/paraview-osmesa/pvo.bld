@@ -109,7 +109,15 @@ cmake "$SRC" \
   -DENABLE_nvidiamdl=OFF \
   -DENABLE_nvidiaoptix=OFF \
   -DENABLE_ospray=ON \
-  -Dparaview_SOURCE_SELECTION=6.1.1 \
+  # "v6.1.1", not "6.1.1" (2026-08-15) -- upstream paraview-superbuild renamed
+  # this selectable_source entry at some point after whenever this was first
+  # pinned; a plain "6.1.1" fails CMake configure with "source selection...
+  # does not exist" on any freshly-cloned superbuild (confirmed live against
+  # a real fresh clone on stampede3). If this breaks again after an upstream
+  # update, check versions.cmake's own
+  # superbuild_set_selectable_source(paraview ...) block for the current
+  # exact string.
+  -Dparaview_SOURCE_SELECTION=v6.1.1 \
   -DENABLE_embree=ON \
   -DENABLE_ispc=ON \
   -Dospray_SOURCE_SELECTION=2.12.0 \
