@@ -112,7 +112,17 @@ mkdir -p "$SOURCES"
     if [[ $SKIP_PVSRC -eq 0 ]]; then
         if [[ ! -d "$PV_SRC/.git" ]]; then
             echo "[setup_deps] Cloning paraview-superbuild..."
-            git clone --depth 1 \
+            # Pinned to the v6.1.1 release tag (2026-08-15) -- was an
+            # unpinned --depth 1 clone of the default branch, which
+            # silently drifts as upstream progresses. Hit live: a fresh
+            # clone landed on a commit whose versions.cmake no longer
+            # offers "6.1.1"/"v6.1.1" as a paraview_SOURCE_SELECTION,
+            # only "6.2.0-RC1"/"git"/"source" -- checking out the v6.1.1
+            # tag directly restores the versions.cmake state from that
+            # actual release, where the plain "6.1.1" selection genuinely
+            # exists (see Paraview/*/paraview{,-osmesa}/p*.bld's own
+            # -Dparaview_SOURCE_SELECTION=6.1.1, which depends on this).
+            git clone --depth 1 --branch v6.1.1 \
                 https://gitlab.kitware.com/paraview/paraview-superbuild.git "$PV_SRC"
             cd "$PV_SRC" && git submodule update --init --recursive && cd "$TREE"
         else

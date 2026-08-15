@@ -69,14 +69,11 @@ mkdir -p "$BLDDIR"
 cd "$BLDDIR"
 
 echo "CMAKE VERSION: $(cmake --version | head -1)"
-  # "v6.1.1", not "6.1.1" (2026-08-15) -- upstream paraview-superbuild renamed
-  # this selectable_source entry at some point after whenever this was first
-  # pinned; a plain "6.1.1" fails CMake configure with "source selection...
-  # does not exist" on any freshly-cloned superbuild (confirmed live against
-  # a real fresh clone on stampede3). If this breaks again after an upstream
-  # update, check versions.cmake's own
-  # superbuild_set_selectable_source(paraview ...) block for the current
-  # exact string.
+  # Plain "6.1.1" (2026-08-15) requires setup_deps.sh's paraview-superbuild
+  # clone to be pinned to the v6.1.1 tag -- an unpinned clone of upstream's
+  # default branch drifts past this selectable_source entry (confirmed
+  # live: a fresh unpinned clone only offered "6.2.0-RC1"/"git"/"source").
+  # See setup_deps.sh's own comment on that clone for the full story.
 cmake "$SRC" \
   -G"Unix Makefiles" \
   -DCMAKE_INSTALL_PREFIX="$PVDIR" \
@@ -93,7 +90,7 @@ cmake "$SRC" \
   -DQt6_DIR="$QT6DIR/lib/cmake/Qt6" \
   -DENABLE_mpi=OFF \
   -DENABLE_ospray=ON \
-  -Dparaview_SOURCE_SELECTION=v6.1.1 \
+  -Dparaview_SOURCE_SELECTION=6.1.1 \
   -DENABLE_ispc=ON \
   -DENABLE_embree=ON \
   -DENABLE_openimagedenoise=ON \
