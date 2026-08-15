@@ -119,12 +119,33 @@ Group: System Environment/Base
 %package %{PACKAGE}
 Summary: Qt 6.8.3 local binary install
 Group: System Environment/Base
+# xcb-util/xkbcommon-x11 runtime deps for Qt6's own xcb platform plugin
+# (libqxcb.so) -- previously physically bundled into qt6/lib via a
+# rpm2cpio-extracted copy in prep_for_rpm.sh (source of a whole session's
+# worth of patchelf $ORIGIN-backfill alignment-corruption debugging on
+# ls6, since these files start with zero RPATH). Switched to real package
+# Requires: instead (2026-08-15): these are standard, stable-named
+# AppStream/EPEL/PowerTools/CRB packages on every TACC system checked
+# (el7 frontera via CENTOS7/EPEL7, el8 ls6/stampede3 via Rocky
+# AppStream/EPEL, el9 vista via Rocky 9 AppStream/EPEL -- package *names*
+# confirmed identical across all four, only versions differ, which RPM's
+# unversioned Requires: doesn't need to care about). No longer bundled --
+# see prep_for_rpm.sh, which no longer copies these in. Must be on this
+# %{PACKAGE} subpackage specifically, not the (unused) base package -- RPM
+# attaches bare tags to whichever %package block they textually follow.
+Requires: xcb-util-cursor
+Requires: xcb-util-image
+Requires: xcb-util-keysyms
+Requires: xcb-util-renderutil
+Requires: xcb-util-wm
+Requires: libxkbcommon-x11
 %description package
 Qt 6.8.3, built for use by ParaView/VTK's GUI variants and VisIt (promoted
 Qt, not a private per-project copy — see TaccVisBuildSystem/Qt6/README.md).
-Includes the bundled xcb-util/xkbcommon-x11 libraries Qt6's own xcb
-platform plugin needs but doesn't ship itself. Installed from a pre-built
-tarball, not rebuilt here.
+Depends on the target system's own xcb-util/xkbcommon-x11 packages
+(Requires: above) for Qt6's xcb platform plugin runtime deps, rather than
+bundling private copies. Installed from a pre-built tarball, not rebuilt
+here.
 
 %package %{MODULEFILE}
 Summary: Qt 6.8.3 modulefile
@@ -231,7 +252,25 @@ touch $RPM_BUILD_ROOT/%{MODULE_DIR}/.tacc_module_canary
 ########### Do Not Remove #############
 #######################################
 
-cat > $RPM_BUILD_ROOT/%{MODULE_DIR}/%{MODULE_FILENAME} << 'EOF'
+# Per-system compiler Qt6 was actually built with, and what (if anything)
+# already-loaded is known to satisfy that need without an explicit load()
+# -- see Visit/{ls6,stampede3}/visit.bld for the full reasoning. frontera/
+# ls6/vista stay on gcc/13.2.0; stampede3 moved to gcc/16.1.0 to match
+# stampede3's own latest intel (intel/26.0)'s gcc backend. ls6/stampede3
+# each list the intel version VisIt itself load()s before this module,
+# since that intel already carries the matching gcc's libs on
+# LD_LIBRARY_PATH (confirmed 2026-08-15 against both) -- frontera/vista
+# never load intel at all (their VisIt stays gcc-direct), so there's
+# nothing to guard against there.
+TACC_SYSTEM=%{tacc_system}
+case $TACC_SYSTEM in
+  frontera)  QT6_COMPILER="gcc/13.2.0"; QT6_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
+  ls6)       QT6_COMPILER="gcc/13.2.0"; QT6_ISLOADED_CHECK='isloaded("gcc/13.2.0") or isloaded("intel/24.1")' ;;
+  stampede3) QT6_COMPILER="gcc/16.1.0"; QT6_ISLOADED_CHECK='isloaded("gcc/16.1.0") or isloaded("intel/26.0")' ;;
+  vista)     QT6_COMPILER="gcc/13.2.0"; QT6_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
+esac
+
+cat > $RPM_BUILD_ROOT/%{MODULE_DIR}/%{MODULE_FILENAME} << EOF
 
 local help_msg=[[
 The %{MODULE_VAR} module defines the following environment variables:
@@ -257,10 +296,21 @@ setenv("TACC_%{MODULE_VAR}_DEBUG","1")
 -- libQt6Core.so.6: libssp.so.0 is completely absent system-wide, and the
 -- system's own libstdc++.so.6/libgcc_s.so.1 exist but are too old
 -- (GLIBCXX_3.4.30/GCC_12.0.0 not found) -- this genuinely needs
--- gcc/13.2.0 loaded, not just at build time. Uniform across all four TACC
--- systems for Qt6 specifically (confirmed against each system's own
--- Qt6/<system>/<system>.env).
-load("gcc/13.2.0")
+-- $QT6_COMPILER loaded, not just at build time.
+--
+-- Guarded, not unconditional (2026-08-15): TACC compiler modules are
+-- mutually exclusive via family("compiler"), so an unconditional load()
+-- here would silently swap out an already-loaded, ABI-compatible Intel
+-- compiler rather than add to it -- exactly the situation VisIt on
+-- ls6/stampede3 runs under, since it load()s its own Intel compiler
+-- before load()ing this module. Confirmed directly that those Intel
+-- compilers already carry $QT6_COMPILER's own lib dirs on
+-- LD_LIBRARY_PATH internally, so no separate load is needed when one of
+-- them is already active -- only load $QT6_COMPILER when neither it nor
+-- a known-compatible alternative is already loaded.
+if not ($QT6_ISLOADED_CHECK) then
+    load("$QT6_COMPILER")
+end
 
 -- Create environment variables.
 local pkg_dir           = "%{INSTALL_DIR}"
@@ -271,7 +321,7 @@ prepend_path(    "PATH",                pathJoin(pkg_dir, "bin"))
 -- deliberately: qt6 is a shared dependency consumed by other packages
 -- (vtk) that don't bundle their own copy of Qt and have no RPATH pointing
 -- at it, so they rely entirely on this being set when qt6 is loaded. Qt6's
--- own binaries don't need it (their RUNPATH is $ORIGIN-relative), but
+-- own binaries don't need it (their RUNPATH is \$ORIGIN-relative), but
 -- downstream consumers do.
 prepend_path(    "LD_LIBRARY_PATH",     pathJoin(pkg_dir, "lib"))
 -- Without this, Qt's font engine finds no fonts at all and renders text as

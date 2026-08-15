@@ -1,5 +1,16 @@
 #!/bin/bash
-# visit.bld — Build VisIt 3.5.0 on Lonestar6 (Rocky 8, x86_64, intel/19.1.1 + impi/19.0.9)
+# visit.bld — Build VisIt 3.5.0 on Lonestar6 (Rocky 8, x86_64, intel/24.1)
+#
+# Switched from intel/19.1.1 to intel/24.1 (2026-08-15): intel/19.1.1 backs
+# onto gcc/9.4.0, which is too old for the promoted Qt6's GCC-13.2 ABI
+# requirement (GLIBCXX_3.4.30/GCC_12.0.0 not found) -- this was the root
+# cause of a whole session's worth of patchelf alignment-corruption
+# debugging on ls6's bundled ICU/xkbcommon-x11 libs, which turned out to be
+# collateral damage from VisIt privately building its own Qt 6.4.2 against
+# gcc-9.4 instead of using the promoted Qt6. intel/24.1 backs onto
+# gcc/13.2.0 -- the exact version Qt6/ParaView/VTK are already built with
+# on ls6 -- confirmed directly (`module load intel/24.1; echo
+# $LD_LIBRARY_PATH | grep gcc` -> /opt/apps/gcc/13.2.0/lib{,64}).
 #
 # Usage: bash visit.bld [2>&1 | tee bld.out]
 # Run as a batch job.  Requires setup_deps.sh first.
@@ -46,7 +57,7 @@ echo "[visit.bld] CC=$CC  CXX=$CXX  $(gcc --version | head -1)"
 export CMAKE_VERSION="3.24.4"
 JOBS=8
 
-# intel/19.1.1 may put its bundled Python (with older Cython) on PATH,
+# intel/24.1 may put its bundled Python (with older Cython) on PATH,
 # shadowing the one build_visit installs.  Remove any intelpython dir.
 INTEL_PY_DIRS="$(echo "$PATH" | tr ':' '\n' | grep -i 'intelpython' || true)"
 if [[ -n "$INTEL_PY_DIRS" ]]; then
@@ -56,8 +67,9 @@ if [[ -n "$INTEL_PY_DIRS" ]]; then
     PATH="${PATH%:}"; export PATH
 fi
 
-# VISITARCH suffix: intel/19.1.1 exposes gcc 9.4.0
-PYTHON_BIN_ARCH="linux-x86_64_gcc-9.4"
+# VISITARCH suffix: intel/24.1 exposes gcc 13.2.0 -- matches Qt6/ParaView/
+# VTK's own build compiler on ls6, unlike the old intel/19.1.1 (gcc 9.4.0).
+PYTHON_BIN_ARCH="linux-x86_64_gcc-13.2"
 THIRDPARTY_PYTHON_BIN="$BUILD/third_party/python/3.13.9/${PYTHON_BIN_ARCH}/bin"
 THIRDPARTY_NINJA_BIN="$BUILD/third_party/ninja/1.12.1/${PYTHON_BIN_ARCH}/bin"
 export PATH="${THIRDPARTY_NINJA_BIN}:${THIRDPARTY_PYTHON_BIN}:${PATH}"
@@ -191,10 +203,50 @@ fi
 # ── Build ──────────────────────────────────────────────────────────────────────
 mkdir -p "$INSTALL" "$LOGDIR"
 
-# CPack unconditionally installs xcbglintegrations/ even when Qt didn't build it.
-# Pre-creating an empty dir prevents packaging failure.
-QT_PLUGINS="$BUILD/visit/third_party/qt/6.4.2/${PYTHON_BIN_ARCH}/plugins"
-mkdir -p "${QT_PLUGINS}/xcbglintegrations"
+# Use the promoted, verified-working Qt6 build (see TaccVisBuildSystem/Qt6/)
+# instead of letting build_visit build its own private Qt 6.4.2. Ported from
+# stampede3/visit.bld (confirmed working end-to-end there) -- ls6 never had
+# this fix, and instead built its own private Qt 6.4.2 against gcc-9.4 (the
+# old intel/19.1.1's backend), which is the root cause of this session's
+# patchelf alignment-corruption debugging on ls6's bundled ICU/xkbcommon-x11
+# libs. build_visit's own "already installed" checks (bv_qt.sh /
+# check_if_installed) are bare directory-existence tests and have proven
+# unreliable (see stampede3/visit.bld's own comment for the exact failure
+# mode).
+#
+# VisIt only consumes Qt through a single CMake variable, VISIT_QT_DIR, which
+# bv_qt.sh always points at $BUILD/third_party/qt/<QT_VERSION>/$VISITARCH. By
+# symlinking that exact path at the promoted Qt6 install, bv_qt_build's own
+# checks (check_if_installed + modules/Tools.json + modules/Svg.json) see a
+# complete install and skip building Qt entirely — VTK/VisIt then configure
+# directly against the promoted, known-good Qt (6.8.3, has libqxcb.so,
+# ParaView already builds its Qt Widgets GUI against this same install).
+# Version differs from the 6.4.2 build_visit expects, but nothing else in
+# this script depends on that version number.
+QT_ARCH_DIR="$BUILD/third_party/qt/6.4.2/${PYTHON_BIN_ARCH}"
+QT6_PROMOTED="$TREE/../Qt6/build/ls6/qt6"
+[[ -f "$QT6_PROMOTED/modules/Tools.json" && -f "$QT6_PROMOTED/modules/Svg.json" ]] || {
+    echo "[visit.bld] ERROR: promoted Qt6 not found/incomplete at $QT6_PROMOTED"
+    echo "[visit.bld]        (expected modules/Tools.json and modules/Svg.json)"
+    echo "[visit.bld]        run 'bash build.sh qt6' at the TaccVisBuildSystem root first"
+    exit 1
+}
+mkdir -p "$(dirname "$QT_ARCH_DIR")"
+# Relative, not absolute -- Visit/ and Qt6/ are always siblings under the
+# same TaccVisBuildSystem checkout, so a relative symlink survives the
+# whole tree being moved to a new location without needing a rebuild to
+# repair it (unlike an absolute target, which would dangle).
+QT6_PROMOTED_REL="$(realpath --relative-to="$(dirname "$QT_ARCH_DIR")" "$QT6_PROMOTED")"
+if [[ -L "$QT_ARCH_DIR" && "$(readlink "$QT_ARCH_DIR")" == "$QT6_PROMOTED_REL" ]]; then
+    echo "[visit.bld] $QT_ARCH_DIR already symlinked to promoted Qt6."
+else
+    if [[ -e "$QT_ARCH_DIR" || -L "$QT_ARCH_DIR" ]]; then
+        echo "[visit.bld] Removing stale $QT_ARCH_DIR (private build_visit Qt build, or a dangling/outdated symlink)"
+        rm -rf "$QT_ARCH_DIR"
+    fi
+    ln -s "$QT6_PROMOTED_REL" "$QT_ARCH_DIR"
+    echo "[visit.bld] Symlinked $QT_ARCH_DIR -> $QT6_PROMOTED_REL"
+fi
 
 BUILD_VISIT="$BUILD/src/src/tools/dev/scripts/build_visit"
 [[ -f "$BUILD_VISIT" ]] || { echo "[visit.bld] ERROR: build_visit not found at $BUILD_VISIT"; exit 1; }

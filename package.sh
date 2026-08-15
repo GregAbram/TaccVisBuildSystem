@@ -104,7 +104,18 @@ COMPILER_DEFINE=(--define 'is_gcc132 1')
 # offers.
 case "$SYSTEM" in
     frontera)  VISIT_COMPILER_DEFINE=(--define 'is_gcc132 1') ;;
+    # TODO(2026-08-15): ls6/visit.bld switched from intel/19.1.1 to intel/24.1
+    # (gcc/9.4.0 backend was too old for the promoted Qt6's GCC-13.2 ABI need
+    # -- see Visit/ls6/visit.bld's own comment). is_intel19 below is now
+    # STALE and needs replacing with whatever ls6's own compiler-defines.inc
+    # calls its intel/24.1 flag (by analogy with stampede3's is_intel240 for
+    # intel/24.0, likely something like is_intel241, but unconfirmed -- check
+    # incs/ls6/compiler-defines.inc directly).
     ls6)       VISIT_COMPILER_DEFINE=(--define 'is_intel19 1') ;;
+    # TODO(2026-08-15): stampede3/visit.bld switched from intel/24.0 to
+    # intel/26.0 (matching stampede3's actual latest intel). is_intel240
+    # below is now STALE -- needs whatever stampede3's own
+    # compiler-defines.inc calls its intel/26.0 flag (unconfirmed).
     stampede3) VISIT_COMPILER_DEFINE=(--define 'is_intel240 1') ;;
     vista)     VISIT_COMPILER_DEFINE=(--define 'is_gcc132 1') ;;
 esac

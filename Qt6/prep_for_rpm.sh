@@ -5,19 +5,19 @@
 # Unlike Paraview/Visit's own install trees, Qt6's core install is already
 # fully $ORIGIN-relocatable (checked 2026-07-10 via readelf against every
 # ELF file in build/{system}/qt6 -- 0 files with no RUNPATH, all
-# $ORIGIN-relative, no /work-tainted absolute entries). What this script
-# actually needs to handle:
+# $ORIGIN-relative, no /work-tainted absolute entries).
 #
-#   1. Bundle in the rpm2cpio-extracted xcb-util/xkbcommon-x11 deps
-#      (sources/$system/deps/usr/lib64 -- libxcb-cursor, -icccm, -image,
-#      -keysyms, -render-util, needed by Qt6's own xcb platform plugin but
-#      never copied into qt6/ itself, see modules/qt6.sh). Merged directly
-#      into the staged qt6/lib/, matching how ParaView bundles the exact
-#      same libraries into its own lib/ rather than relying on a
-#      LD_LIBRARY_PATH addition (see Paraview/RPM-PACKAGING-NOTES.md).
-#   2. Defensive clean_rpaths() pass over those newly-bundled libs (they're
-#      raw RPM-extracted .so files, not verified $ORIGIN-clean the way the
-#      rest of qt6/ is).
+# Previously also bundled the rpm2cpio-extracted xcb-util/xkbcommon-x11
+# deps (sources/$system/deps/usr/lib64) into qt6/lib here -- switched
+# (2026-08-15) to a real Requires: on the target system's own xcb-util-*/
+# libxkbcommon-x11 packages instead (see qt6-tar.spec's %{PACKAGE}
+# subpackage). Those bundled files started with zero RPATH, which is
+# exactly what triggered a whole session's worth of patchelf
+# $ORIGIN-backfill alignment-corruption debugging on ls6 -- not bundling
+# them at all removes that failure mode entirely rather than working
+# around it. clean_rpaths() below is now purely defensive (protects
+# against a future rebuild regressing Qt6's own $ORIGIN-relocatability),
+# same posture as VTK/prep_for_rpm.sh already has.
 #
 # NOT handled here — must happen in qt6-tar.spec's %install instead, since
 # it needs the true final install path (%{INSTALL_DIR}), which isn't known
@@ -137,14 +137,6 @@ rm -rf "$STAGE"
 
 echo "  staging $SRCDIR -> $STAGE"
 cp -a "$SRCDIR" "$STAGE"
-
-DEPSDIR="$HERE/sources/$SYSTEM/deps/usr/lib64"
-if [[ -d "$DEPSDIR" ]]; then
-    echo "  bundling rpm2cpio xcb-util/xkbcommon-x11 deps into lib/ ($(find "$DEPSDIR" -maxdepth 1 -name '*.so*' | wc -l) files)"
-    cp -a "$DEPSDIR"/*.so* "$STAGE/lib/"
-else
-    echo "  WARNING: $DEPSDIR not found — qt6's xcb platform plugin will be missing its runtime deps"
-fi
 
 echo "  stripping vestigial /work RPATH entries + backfilling \$ORIGIN..."
 clean_rpaths "$STAGE"
