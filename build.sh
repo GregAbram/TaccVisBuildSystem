@@ -5,7 +5,7 @@
 # (or all of them) by delegating to that submodule's own build.sh.
 #
 # Usage:
-#   bash build.sh [qt6|paraview|visit|vtk|all] [-c]
+#   bash build.sh [qt6|paraview|visit|vtk|all] [-c|-C]
 #   SYSTEM=ls6 bash build.sh paraview     # override system detection
 #
 # Each project tracks its own build state in build/$SYSTEM/<variant>.state
@@ -16,15 +16,31 @@
 # source clones — VTK's git checkout, ParaView's superbuild clone, etc. —
 # since those are used by every system, not just this one) and rebuilds from
 # scratch. -c can appear anywhere in the argument list.
+#
+# -C (2026-08-15) is -c plus also wiping the shared cross-system source
+# clones -c deliberately leaves alone -- currently only wired up for
+# Paraview's own sources/paraview-superbuild. Added after repeatedly
+# chasing an already-cloned superbuild checkout into various broken/dirty
+# states (wrong pinned tag, uncommitted patches at multiple submodule
+# levels blocking `git checkout`) with reactive `git reset --hard` fixes --
+# wiping and re-cloning fresh sidesteps that whole class of problem at
+# once instead of patching each new way it can go wrong. Passed through to
+# Paraview's own build.sh as -C; Qt6/Visit/VTK don't understand -C yet, so
+# they get plain -c (normal clean, shared sources untouched) instead of an
+# unrecognized flag.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 CLEAN=0
+CLOBBER=0
 ARGS=()
 for a in "$@"; do
     if [[ "$a" == "-c" ]]; then
         CLEAN=1
+    elif [[ "$a" == "-C" ]]; then
+        CLEAN=1
+        CLOBBER=1
     else
         ARGS+=("$a")
     fi
@@ -52,6 +68,12 @@ APP="$(echo "${1:-all}" | tr '[:upper:]' '[:lower:]')"
 CLEAN_FLAG=()
 [[ "$CLEAN" -eq 1 ]] && CLEAN_FLAG=(-c)
 
+# Paraview is the only sub-project that understands -C right now (see the
+# usage comment above) -- give it -C when requested, everyone else gets
+# the plain -c already set above.
+PARAVIEW_CLEAN_FLAG=("${CLEAN_FLAG[@]+"${CLEAN_FLAG[@]}"}")
+[[ "$CLOBBER" -eq 1 ]] && PARAVIEW_CLEAN_FLAG=(-C)
+
 build_qt6() {
     if [[ ! -f "$HERE/Qt6/build.sh" ]]; then
         echo "[build.sh] ERROR: Qt6/build.sh not found"
@@ -71,7 +93,7 @@ build_paraview() {
     # was promoted (see Paraview's git log), so delegating normally is safe
     # again (no more redundant Qt6 rebuild to route around).
     echo "[build.sh] === Paraview ($SYSTEM) ==="
-    (cd "$HERE/Paraview" && bash build.sh all "${CLEAN_FLAG[@]+"${CLEAN_FLAG[@]}"}")
+    (cd "$HERE/Paraview" && bash build.sh all "${PARAVIEW_CLEAN_FLAG[@]+"${PARAVIEW_CLEAN_FLAG[@]}"}")
 }
 
 build_visit() {

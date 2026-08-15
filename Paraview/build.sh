@@ -4,7 +4,7 @@
 # all sources and deps are present, then runs build steps.
 #
 # Usage:
-#   bash build.sh [paraview|paraview-osmesa|all] [-c]
+#   bash build.sh [paraview|paraview-osmesa|all] [-c|-C]
 #   SYSTEM=ls6 bash build.sh paraview     # override system detection
 #
 # Qt6 is no longer built here — it's provided by the promoted ../Qt6 project
@@ -17,21 +17,35 @@
 # "done" means that variant is skipped entirely. Pass -c to force a clean
 # restart instead: wipes the whole build/$SYSTEM/ and sources/$SYSTEM/ (both
 # variants, not just the one requested — sources/deps are shared between
-# them) and rebuilds from scratch. Doesn't touch sources/ shared across
-# systems (paraview-superbuild's own clone).
+# them) and rebuilds from scratch. Doesn't touch sources/paraview-superbuild
+# (shared across systems).
+#
+# -C (2026-08-15) is -c plus also wipes sources/paraview-superbuild. Added
+# after repeatedly chasing an already-cloned superbuild checkout through
+# various broken states one at a time (wrong pinned tag, then uncommitted
+# patch-script changes blocking `git checkout`, then the same one level
+# deeper in the "superbuild" submodule) with reactive `git reset --hard`
+# fixes in setup_deps.sh's self-heal logic. Wiping and letting
+# setup_deps.sh's normal (now v6.1.1-pinned) clone path run fresh
+# sidesteps that whole class of problem at once instead of patching each
+# new way the shared checkout can go wrong.
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 CLEAN=0
+CLOBBER=0
 ARGS=()
 for a in "$@"; do
     if [[ "$a" == "-c" ]]; then
         CLEAN=1
+    elif [[ "$a" == "-C" ]]; then
+        CLEAN=1
+        CLOBBER=1
     else
         ARGS+=("$a")
     fi
 done
-set -- "${ARGS[@]}"
+set -- "${ARGS[@]+"${ARGS[@]}"}"
 
 # ── System detection ────────────────────────────────────────────────────────
 if [[ -z "${SYSTEM:-}" ]]; then
@@ -53,6 +67,10 @@ if [[ "$CLEAN" -eq 1 ]]; then
     echo "[build.sh] -c: wiping build/$SYSTEM and sources/$SYSTEM (clean restart)"
     rm -rf "$HERE/build/$SYSTEM"
     rm -rf "$HERE/sources/$SYSTEM"
+fi
+if [[ "$CLOBBER" -eq 1 ]]; then
+    echo "[build.sh] -C: also wiping shared sources/paraview-superbuild"
+    rm -rf "$HERE/sources/paraview-superbuild"
 fi
 
 # ── Ensure sources and deps are present ─────────────────────────────────────
