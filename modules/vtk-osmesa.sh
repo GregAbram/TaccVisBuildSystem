@@ -25,9 +25,12 @@ ENVFILE="$_TVBS_HERE/Paraview/$SYSTEM/$SYSTEM.env"
 _tvbs_add_install "VTK (OSMesa)" "$_TVBS_HERE/VTK/build/$SYSTEM/vtk-osmesa-install"
 _tvbs_add_rpm_deps "VTK" "$_TVBS_HERE/VTK"
 
+# Must match VTK/prep_for_rpm.sh's own MESA_ARCH case -- see its comment
+# for why stampede3/ls6 changed (2026-08-15, VisIt's own compiler moved).
 case "$SYSTEM" in
-    vista) MESA_ARCH="linux-aarch64_gcc-13.2" ;;
-    *)     MESA_ARCH="linux-x86_64_gcc-13.2" ;;
+    vista)      MESA_ARCH="linux-aarch64_gcc-13.2" ;;
+    stampede3)  MESA_ARCH="linux-x86_64_gcc-16.1" ;;
+    *)          MESA_ARCH="linux-x86_64_gcc-13.2" ;;
 esac
 _tvbs_add_install "VisIt Mesa (libOSMesa.so)" "$_TVBS_HERE/Visit/build/$SYSTEM/third_party/mesagl/17.3.9/$MESA_ARCH"
 _tvbs_add_install "VisIt LLVM (Mesa dep)" "$_TVBS_HERE/Visit/build/$SYSTEM/third_party/llvm/6.0.1/$MESA_ARCH"

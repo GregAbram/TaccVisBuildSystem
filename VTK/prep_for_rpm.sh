@@ -140,9 +140,19 @@ package() {
     cp -a "$srcdir" "$stage"
 
     if [[ "$name" == "vtk-osmesa-install" ]]; then
+        # Tags VisIt's own private third_party/{mesagl,llvm} build dir --
+        # must match whatever compiler VisIt itself was actually built
+        # with on each system (visit.bld's own PYTHON_BIN_ARCH), not
+        # Qt6/ParaView/VTK's compiler. Was uniformly gcc-13.2 (+
+        # aarch64_gcc-13.2 on vista) -- stampede3 changed to gcc-16.1
+        # (2026-08-15, see Visit/stampede3/visit.bld); ls6 changed from
+        # gcc-9.4 to gcc-13.2 the same day, so the old fallback value here
+        # was actually already wrong for ls6 before that fix and only
+        # happens to be right now by coincidence.
         case "$SYSTEM" in
-            vista) MESA_ARCH="linux-aarch64_gcc-13.2" ;;
-            *)     MESA_ARCH="linux-x86_64_gcc-13.2" ;;
+            vista)      MESA_ARCH="linux-aarch64_gcc-13.2" ;;
+            stampede3)  MESA_ARCH="linux-x86_64_gcc-16.1" ;;
+            *)          MESA_ARCH="linux-x86_64_gcc-13.2" ;;
         esac
         MESA_SRC="$HERE/../Visit/build/$SYSTEM/third_party/mesagl/17.3.9/$MESA_ARCH"
         LLVM_SRC="$HERE/../Visit/build/$SYSTEM/third_party/llvm/6.0.1/$MESA_ARCH"

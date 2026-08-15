@@ -40,8 +40,10 @@ module load phdf5/1.14.6 pnetcdf/1.14.0 netcdf/4.9.2 eigen/3.4.0
 # substitute for whoever runs the installed osmesa-variant binaries is
 # VisIt's own private Mesa 17.3.9 build for stampede3, which already
 # produces a real libOSMesa.so —
-# Visit/build/stampede3/third_party/mesagl/17.3.9/linux-x86_64_gcc-13.2/lib/
-# — wired into set.env, not here, since it's a runtime-only concern.
+# Visit/build/stampede3/third_party/mesagl/17.3.9/linux-x86_64_gcc-16.1/lib/
+# (path's arch tag changed 2026-08-15 along with VisIt's own compiler --
+# see Visit/stampede3/visit.bld) — wired into set.env, not here, since
+# it's a runtime-only concern.
 
 [[ -f "$VTK_SRC/CMakeLists.txt" ]] || {
     echo "[vtko.bld] ERROR: $VTK_SRC not populated — run setup_deps.sh first"

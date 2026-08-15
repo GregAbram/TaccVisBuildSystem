@@ -171,9 +171,13 @@ for SYSTEM in "${SYSTEMS[@]}"; do
     # under Visit/build/$SYSTEM/install (the CPack output we copy as the
     # visit app), so it needs its own copy step.
     MESA_SRC_ROOT="$HERE/Visit/build/$SYSTEM/third_party"
+    # Must match VTK/prep_for_rpm.sh's own MESA_ARCH case -- see its
+    # comment for why stampede3/ls6 changed (2026-08-15, VisIt's own
+    # compiler moved to intel/26.0->gcc-16.1 / intel/24.1->gcc-13.2).
     case "$SYSTEM" in
-        vista) MESA_ARCH="linux-aarch64_gcc-13.2" ;;
-        *)     MESA_ARCH="linux-x86_64_gcc-13.2" ;;
+        vista)      MESA_ARCH="linux-aarch64_gcc-13.2" ;;
+        stampede3)  MESA_ARCH="linux-x86_64_gcc-16.1" ;;
+        *)          MESA_ARCH="linux-x86_64_gcc-13.2" ;;
     esac
     MESA_SRC="$MESA_SRC_ROOT/mesagl/17.3.9/$MESA_ARCH"
     LLVM_SRC="$MESA_SRC_ROOT/llvm/6.0.1/$MESA_ARCH"
