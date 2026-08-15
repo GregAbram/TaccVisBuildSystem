@@ -59,7 +59,17 @@ Summary: Qt 6.8.3 install
 %define pkg_version %{major_version}.%{minor_version}.%{micro_version}
 
 %include rpm-dir.inc
-%include compiler-defines.inc
+
+# Deliberately NOT %include compiler-defines.inc, unlike Paraview/VTK's
+# tar specs: that include is what causes comp_fam_ver to get defined,
+# which name-defines-noreloc.inc uses to nest this package's modulefile
+# under a specific compiler's MODULEPATH tier (e.g. gcc13_2/modulefiles/qt6).
+# Qt6 needs to be reachable regardless of which compiler an application
+# built against it (paraview: gcc13.2, visit on ls6/stampede3: intel19/
+# intel240) currently has loaded, so it must sit at the top level
+# (compiler-and-MPI-independent) instead. Its own compiler-runtime need
+# is handled inside the modulefile body itself, not by tree placement --
+# see the load(...) block below.
 
 # Which TACC system this tarball/RPM is for -- defaults to the build host's
 # own hostname (matching the hostname-sniffing already done at PERCENTinstall

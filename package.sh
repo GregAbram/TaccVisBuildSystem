@@ -153,7 +153,12 @@ build_one_rpm() {
 
 package_qt6() {
     echo "[package.sh] === Qt6 ($SYSTEM) ==="
-    build_one_rpm Qt6 qt6 qt6-tar.spec "${COMPILER_DEFINE[@]}"
+    # Deliberately no COMPILER_DEFINE here -- qt6-tar.spec no longer
+    # %includes compiler-defines.inc, so comp_fam_ver never gets defined
+    # and name-defines-noreloc.inc places this at the top-level, compiler-
+    # independent module tier instead of nesting it under gcc13_2. See
+    # qt6-tar.spec's own comment for why.
+    build_one_rpm Qt6 qt6 qt6-tar.spec
 }
 
 package_paraview() {
