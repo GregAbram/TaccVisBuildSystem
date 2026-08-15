@@ -33,7 +33,7 @@ done
 # ── XCB/xkb deps (Rocky 8 x86_64) ────────────────────────────────────────
 # Qt6 xcb platform plugin needs these; they're not installed on ls6 login/compute nodes.
 echo "[setup_deps] Fetching XCB/xkb RPMs for ls6 (Rocky 8 x86_64)..."
-mkdir -p "$DEPSDIR" "$TOOLS/bin"
+mkdir -p "$DEPSDIR"
 cd "$DEPSDIR" || { echo "ERROR: could not cd to $DEPSDIR (mkdir exit $?)"; exit 1; }
 
 ARCH=x86_64
