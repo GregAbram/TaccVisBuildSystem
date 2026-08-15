@@ -73,15 +73,26 @@ DEFINE_RELEASE=()
 # its header comment for how each was confirmed against the real
 # compiler-defines.inc/mpi-defines.inc per system).
 #
-# gcc/13.2.0 is the uniform toolchain for Qt6/ParaView/VTK across all four
-# systems.
+# TODO(2026-08-15): gcc/13.2.0 was the uniform toolchain for Qt6/ParaView/
+# VTK across all four systems -- no longer true. stampede3 moved to
+# gcc/16.1.0 (matches stampede3's own latest intel, intel/26.0 -- see
+# Qt6/qt6-tar.spec's own comment for the full reasoning); frontera/ls6/
+# vista stay on gcc/13.2.0. is_gcc132 below is STALE/WRONG for stampede3 --
+# needs whatever stampede3's own compiler-defines.inc calls its gcc/16.1.0
+# flag (unconfirmed -- check incs/stampede3/compiler-defines.inc directly,
+# then make this per-system like VISIT_COMPILER_DEFINE below already is).
 COMPILER_DEFINE=(--define 'is_gcc132 1')
 
-# VisIt's own compiler tag genuinely varies by system.
+# TODO(2026-08-15): ls6/stampede3's VisIt now targets intel/24.1 and
+# intel/26.0 respectively (was intel/19.1.1 and intel/24.0 -- see
+# Visit/{ls6,stampede3}/visit.bld for why). is_intel19/is_intel240 below
+# are STALE -- need whatever each system's own compiler-defines.inc calls
+# its new intel version's flag (unconfirmed, by analogy with is_intel240
+# likely something like is_intel241/is_intel26, but check directly).
 case "$SYSTEM" in
     frontera)  VISIT_COMPILER_DEFINE=(--define 'is_gcc132 1') ;;
-    ls6)       VISIT_COMPILER_DEFINE=(--define 'is_intel19 1') ;;
-    stampede3) VISIT_COMPILER_DEFINE=(--define 'is_intel240 1') ;;
+    ls6)       VISIT_COMPILER_DEFINE=(--define 'is_intel19 1') ;;   # STALE, see TODO above
+    stampede3) VISIT_COMPILER_DEFINE=(--define 'is_intel240 1') ;;  # STALE, see TODO above
     vista)     VISIT_COMPILER_DEFINE=(--define 'is_gcc132 1') ;;
     *)         echo "ERROR: no VISIT_COMPILER_DEFINE mapping for SYSTEM=$SYSTEM"; exit 1 ;;
 esac
@@ -146,7 +157,17 @@ build_qt6() {
     # NOTE: qt6-tar.spec's Source0 is "qt6-%{tacc_system}.tar.gz" -- no
     # "-install" infix, unlike vtk/paraview's tarball naming convention.
     # No MPI define needed -- Qt6 has no MPI-linked variant.
-    build_one qt6-tar.spec "qt6-${SYSTEM}.tar.gz" "${COMPILER_DEFINE[@]}"
+    # Deliberately no COMPILER_DEFINE here (2026-08-15, was passed
+    # before) -- qt6-tar.spec no longer %includes compiler-defines.inc,
+    # so comp_fam_ver never gets defined and name-defines-noreloc.inc
+    # places this at the top-level, compiler-independent module tier
+    # instead of nesting it under a specific compiler. Passing
+    # COMPILER_DEFINE here would silently undo that (comp_fam_ver would
+    # get defined via the *build*, even though the spec itself doesn't
+    # request it via %include -- rpmbuild macros defined via --define
+    # exist regardless of whether the spec %includes anything that reads
+    # them). See qt6-tar.spec's own comment and package.sh's matching fix.
+    build_one qt6-tar.spec "qt6-${SYSTEM}.tar.gz"
 }
 
 case "$APP" in
