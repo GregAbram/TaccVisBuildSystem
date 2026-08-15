@@ -191,14 +191,22 @@ fi
 # gcc/9.4.0/an unconfirmed-but-older gcc respectively, too old for the
 # promoted Qt6's GCC-13.2(+)-ABI need and the root cause of a whole
 # session's worth of patchelf alignment-corruption debugging on ls6. See
-# Visit/{ls6,stampede3}/visit.bld for the full reasoning. impi/python
-# companion versions below are carried over UNVERIFIED from the old intel
-# pairings -- confirm with `module spider impi`/`module spider python{,3}`
-# while the new intel version is loaded before relying on this.
+# Visit/{ls6,stampede3}/visit.bld for the full reasoning.
+#
+# stampede3's impi/python pairing CONFIRMED against a real interactive
+# check (2026-08-15): impi/21.18 is the one intel/26.0 actually needs (NOT
+# impi/21.11, the old intel/24.0-era value this was first carried over
+# from -- 21.11 is a real module but not the right one here); python/
+# 3.9.18 is still correct/available under intel/26.0 unchanged.
+#
+# ls6's impi/python pairing (impi/19.0.9, python3/3.9.7) is still
+# UNVERIFIED, carried over unchanged from the old intel/19.1.1 pairing --
+# confirm with `module spider impi`/`module spider python3` while
+# intel/24.1 is loaded before relying on this.
 case $TACC_SYSTEM in
   frontera)  RUNTIME_MODULES='"gcc/13.2.0", "impi/21.9.0"' ;;
   ls6)       RUNTIME_MODULES='"intel/24.1", "impi/19.0.9", "python3/3.9.7"' ;;
-  stampede3) RUNTIME_MODULES='"intel/26.0", "impi/21.11", "python/3.9.18"' ;;
+  stampede3) RUNTIME_MODULES='"intel/26.0", "impi/21.18", "python/3.9.18"' ;;
   vista)     RUNTIME_MODULES='"ucc/1.7.0", "ucx/1.20.0", "xalt/3.1", "gcc/13.2.0", "openmpi/5.0.5"' ;;
 esac
 

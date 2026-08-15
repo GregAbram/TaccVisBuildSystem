@@ -1,5 +1,5 @@
 #!/bin/bash
-# visit.bld — Build VisIt 3.5.0 on Stampede3 (Rocky 8/9, x86_64, intel/26.0 + impi/21.11)
+# visit.bld — Build VisIt 3.5.0 on Stampede3 (Rocky 8/9, x86_64, intel/26.0 + impi/21.18)
 #
 # Switched from intel/24.0 to intel/26.0 (2026-08-15): stampede3's actual
 # latest available intel (confirmed via `module spider intel` -- also has
