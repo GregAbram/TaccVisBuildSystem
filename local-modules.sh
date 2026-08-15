@@ -169,7 +169,7 @@ echo _LM_VISIT_COMP ${_LM_VISIT_COMP}
 case "$SYSTEM" in
     frontera)  _LM_VISIT_RUNTIME=(gcc/13.2.0 impi/21.9.0) ;;
     ls6)       _LM_VISIT_RUNTIME=(intel/24.1 impi/19.0.9 python3/3.9.7) ;;
-    stampede3) _LM_VISIT_RUNTIME=(intel/26.0 impi/21.18 python/3.9.18) ;;
+    stampede3) _LM_VISIT_RUNTIME=(intel/26.0 impi/21.18 python/3.12.11) ;;
     vista)     _LM_VISIT_RUNTIME=(ucc/1.7.0 ucx/1.20.0 xalt/3.1 gcc/13.2.0 openmpi/5.0.5) ;;
 esac
 
