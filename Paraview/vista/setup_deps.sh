@@ -179,6 +179,14 @@ mkdir -p "$SOURCES"
                 echo "[setup_deps] paraview-superbuild already at v6.1.1"
             else
                 echo "[setup_deps] paraview-superbuild exists but isn't at v6.1.1 -- fixing in place"
+                # pv.bld's own patch-wslink-project.sh/patch-cmake-policy-
+                # minimum.sh modify CMakeLists.txt/paraview.bundle.unix.cmake
+                # in place, in this same shared checkout, on every run --
+                # a previous (failed) build can leave those uncommitted,
+                # which blocks `git checkout` entirely (hit live on vista).
+                # Safe to discard: pv.bld re-applies them fresh immediately
+                # after setup_deps.sh finishes, every time it runs.
+                git reset --hard
                 git fetch --depth 1 origin tag v6.1.1
                 git checkout v6.1.1
                 git submodule update --init --recursive
