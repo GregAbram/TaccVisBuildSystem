@@ -5,9 +5,12 @@
 # latest available intel (confirmed via `module spider intel` -- also has
 # intel/23.1 and intel/25.1). intel/26.0 backs onto gcc/16.1.0 (confirmed:
 # `module load intel/26; echo $LD_LIBRARY_PATH | grep gcc` ->
-# /opt/apps/gcc/16.1.0/lib{,64}) -- Qt6/ParaView/VTK's own build compiler on
-# stampede3 was bumped to match (see Qt6/Paraview's stampede3.env), so this
-# module's load("qt6") doesn't hit a Lmod compiler-family conflict.
+# /opt/apps/gcc/16.1.0/lib{,64}). Qt6/ParaView/VTK's own build compiler on
+# stampede3 was briefly bumped to match (gcc/16.1.0), then reverted back
+# to gcc/13.2.0 (gcc/16.1.0 is too new to compile the bundled LLVM ospray
+# needs -- see Qt6/qt6-tar.spec's own comment) -- doesn't reopen the Lmod
+# compiler-family conflict this load("qt6") depends on avoiding, since
+# gcc/16.1.0's libstdc++ is a strict ABI superset of gcc/13.2.0's.
 #
 # Usage: bash visit.bld [2>&1 | tee bld.out]
 # Run as a batch job.  Requires setup_deps.sh first.

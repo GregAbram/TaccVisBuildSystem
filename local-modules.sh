@@ -59,19 +59,16 @@ echo system ${SYSTEM}
 OPT_DIR=${_LM_HERE}/${SYSTEM}/opt
 echo OPT_DIR ${OPT_DIR}
 
-# TODO(2026-08-15): confirmed directly from each system's own real
-# compiler-defines.inc as of the is_gcc132/gcc-13.2.0-everywhere world --
-# frontera/ls6 tag "gcc13_2", stampede3/vista tag "gcc13". NO LONGER
-# ACCURATE for stampede3: Qt6/ParaView/VTK moved from gcc/13.2.0 to
-# gcc/16.1.0 there (see Qt6/qt6-tar.spec's own comment), so stampede3's
-# real tag is now whatever comp_fam_ver its compiler-defines.inc assigns
-# to gcc/16.1.0 -- unconfirmed, "gcc13" below is stale. frontera/ls6/vista
-# are still accurate (none of them changed compiler). Do not assume these
-# tags match the module version string; they don't.
+# Confirmed directly from each system's own real compiler-defines.inc --
+# frontera/ls6 tag "gcc13_2", stampede3/vista tag "gcc13" -- despite all
+# four building against the same gcc/13.2.0 (stampede3 briefly moved to
+# gcc/16.1.0 to match its latest intel's own backend, then reverted:
+# gcc/16.1.0 is too new to compile the bundled LLVM ospray needs -- see
+# Qt6/qt6-tar.spec's own comment). Do not assume these tags match the
+# module version string; they don't.
 case "$SYSTEM" in
     frontera|ls6)         _LM_COMP=gcc13_2 ;;
-    vista)                _LM_COMP=gcc13   ;;
-    stampede3)            _LM_COMP=gcc13   ;;  # STALE -- see TODO above, was gcc/13.2.0's tag
+    stampede3|vista)      _LM_COMP=gcc13   ;;
     *) echo "[local-modules.sh] ERROR: no comp_fam_ver mapping for SYSTEM=$SYSTEM"; return 1 2>/dev/null || exit 1 ;;
 esac
 
@@ -117,11 +114,14 @@ esac
 
 echo _LM_MPI_TAG ${_LM_MPI_TAG}
 
-# ── Qt6/ParaView/VTK's own compiler (2026-08-15, was uniformly
-# gcc/13.2.0) -- stampede3 moved to gcc/16.1.0 to match stampede3's own
-# latest intel (intel/26.0), see Qt6/qt6-tar.spec's own comment. Also the
-# Intel compiler (if any) already known to satisfy that need without an
-# explicit load, mirroring qt6-tar.spec's own isloaded()-guarded load() --
+# ── Qt6/ParaView/VTK's own compiler -- uniformly gcc/13.2.0 (stampede3
+# briefly moved to gcc/16.1.0 to match its latest intel's own backend,
+# then reverted -- see Qt6/qt6-tar.spec's own comment). Also the Intel
+# compiler (if any) already known to satisfy that need without an
+# explicit load, mirroring qt6-tar.spec's own isloaded()-guarded load()
+# (still applies after the gcc/13.2.0 revert -- intel/26.0's gcc/16.1.0
+# libstdc++ is a strict ABI superset of gcc/13.2.0's, so it still covers
+# gcc/13.2.0-built Qt6 at runtime regardless of which gcc built it) --
 # `module is-loaded <name>` is a real Lmod CLI subcommand (confirmed
 # working from plain bash, not just Lua modulefiles), used below instead
 # of unconditionally loading, so this script doesn't clobber an
@@ -129,7 +129,7 @@ echo _LM_MPI_TAG ${_LM_MPI_TAG}
 # via Lmod's family("compiler") exclusivity -- exactly the bug this whole
 # session started from (VisIt's own intel19 vs. Qt6's gcc need on ls6).
 case "$SYSTEM" in
-    stampede3) _LM_QT6_COMPILER="gcc/16.1.0"; _LM_QT6_COMPILER_ALT="intel/26.0" ;;
+    stampede3) _LM_QT6_COMPILER="gcc/13.2.0"; _LM_QT6_COMPILER_ALT="intel/26.0" ;;
     ls6)       _LM_QT6_COMPILER="gcc/13.2.0"; _LM_QT6_COMPILER_ALT="intel/24.1" ;;
     *)         _LM_QT6_COMPILER="gcc/13.2.0"; _LM_QT6_COMPILER_ALT=""           ;;
 esac

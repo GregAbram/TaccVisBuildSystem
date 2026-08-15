@@ -265,7 +265,7 @@ touch $RPM_BUILD_ROOT/%{MODULE_DIR}/.tacc_module_canary
 case $TACC_SYSTEM in
   frontera)  QT6_COMPILER="gcc/13.2.0"; QT6_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
   ls6)       QT6_COMPILER="gcc/13.2.0"; QT6_ISLOADED_CHECK='isloaded("gcc/13.2.0") or isloaded("intel/24.1")' ;;
-  stampede3) QT6_COMPILER="gcc/16.1.0"; QT6_ISLOADED_CHECK='isloaded("gcc/16.1.0") or isloaded("intel/26.0")' ;;
+  stampede3) QT6_COMPILER="gcc/13.2.0"; QT6_ISLOADED_CHECK='isloaded("gcc/13.2.0") or isloaded("intel/26.0")' ;;
   vista)     QT6_COMPILER="gcc/13.2.0"; QT6_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
 esac
 

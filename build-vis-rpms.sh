@@ -73,14 +73,11 @@ DEFINE_RELEASE=()
 # its header comment for how each was confirmed against the real
 # compiler-defines.inc/mpi-defines.inc per system).
 #
-# TODO(2026-08-15): gcc/13.2.0 was the uniform toolchain for Qt6/ParaView/
-# VTK across all four systems -- no longer true. stampede3 moved to
-# gcc/16.1.0 (matches stampede3's own latest intel, intel/26.0 -- see
-# Qt6/qt6-tar.spec's own comment for the full reasoning); frontera/ls6/
-# vista stay on gcc/13.2.0. is_gcc132 below is STALE/WRONG for stampede3 --
-# needs whatever stampede3's own compiler-defines.inc calls its gcc/16.1.0
-# flag (unconfirmed -- check incs/stampede3/compiler-defines.inc directly,
-# then make this per-system like VISIT_COMPILER_DEFINE below already is).
+# gcc/13.2.0 is the uniform toolchain for Qt6/ParaView/VTK across all
+# four systems (stampede3 briefly moved to gcc/16.1.0 to match its latest
+# intel's own backend, then reverted -- gcc/16.1.0 is too new to compile
+# the bundled LLVM ospray needs, confirmed live; see Qt6/qt6-tar.spec's
+# own comment for the full story).
 COMPILER_DEFINE=(--define 'is_gcc132 1')
 
 # TODO(2026-08-15): ls6/stampede3's VisIt now targets intel/24.1 and

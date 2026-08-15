@@ -254,19 +254,27 @@ touch $RPM_BUILD_ROOT/%{MODULE_DIR}/.tacc_module_canary
 
 # Per-system compiler Qt6 was actually built with, and what (if anything)
 # already-loaded is known to satisfy that need without an explicit load()
-# -- see Visit/{ls6,stampede3}/visit.bld for the full reasoning. frontera/
-# ls6/vista stay on gcc/13.2.0; stampede3 moved to gcc/16.1.0 to match
-# stampede3's own latest intel (intel/26.0)'s gcc backend. ls6/stampede3
-# each list the intel version VisIt itself load()s before this module,
-# since that intel already carries the matching gcc's libs on
-# LD_LIBRARY_PATH (confirmed 2026-08-15 against both) -- frontera/vista
-# never load intel at all (their VisIt stays gcc-direct), so there's
-# nothing to guard against there.
+# -- see Visit/{ls6,stampede3}/visit.bld for the full reasoning. Uniformly
+# gcc/13.2.0 across all four systems -- stampede3 briefly moved to
+# gcc/16.1.0 to exactly match its latest intel (intel/26.0)'s own gcc
+# backend, then reverted (2026-08-15): gcc/16.1.0 is too new to compile
+# the bundled LLVM ospray needs (real gcc-16-vs-old-LLVM incompatibility,
+# confirmed live -- "class llvm::SmallVector<char, N> has no member named
+# begin/end" even via `this->`, a known class of old-LLVM/new-gcc
+# breakage; frontera/ls6/vista build this same bundled LLVM fine under
+# gcc/13.2.0). The revert doesn't reopen the Lmod compiler-family
+# conflict this isloaded() guard exists for: intel/26.0's gcc/16.1.0
+# libstdc++ is a strict ABI superset of gcc/13.2.0's, so it still covers
+# gcc/13.2.0-built Qt6 at runtime regardless of which gcc actually built
+# it -- ls6/stampede3 each list the intel version VisIt itself load()s
+# before this module for exactly that reason (confirmed 2026-08-15
+# against both) -- frontera/vista never load intel at all (their VisIt
+# stays gcc-direct), so there's nothing to guard against there.
 TACC_SYSTEM=%{tacc_system}
 case $TACC_SYSTEM in
   frontera)  QT6_COMPILER="gcc/13.2.0"; QT6_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
   ls6)       QT6_COMPILER="gcc/13.2.0"; QT6_ISLOADED_CHECK='isloaded("gcc/13.2.0") or isloaded("intel/24.1")' ;;
-  stampede3) QT6_COMPILER="gcc/16.1.0"; QT6_ISLOADED_CHECK='isloaded("gcc/16.1.0") or isloaded("intel/26.0")' ;;
+  stampede3) QT6_COMPILER="gcc/13.2.0"; QT6_ISLOADED_CHECK='isloaded("gcc/13.2.0") or isloaded("intel/26.0")' ;;
   vista)     QT6_COMPILER="gcc/13.2.0"; QT6_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
 esac
 
