@@ -182,7 +182,19 @@ touch $RPM_BUILD_ROOT/%{MODULE_DIR}/.tacc_module_canary
 ########### Do Not Remove #############
 #######################################
 
-cat > $RPM_BUILD_ROOT/%{MODULE_DIR}/%{MODULE_FILENAME} << 'EOF'
+# Per-system compiler VTK was actually built with, and what (if anything)
+# already-loaded is known to satisfy that need without an explicit load()
+# -- same values/reasoning as Qt6/qt6-tar.spec and paraview6-tar.spec
+# (kept in sync).
+TACC_SYSTEM=%{tacc_system}
+case $TACC_SYSTEM in
+  frontera)  VTK_COMPILER="gcc/13.2.0"; VTK_COMPILER_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
+  ls6)       VTK_COMPILER="gcc/13.2.0"; VTK_COMPILER_ISLOADED_CHECK='isloaded("gcc/13.2.0") or isloaded("intel/24.1")' ;;
+  stampede3) VTK_COMPILER="gcc/16.1.0"; VTK_COMPILER_ISLOADED_CHECK='isloaded("gcc/16.1.0") or isloaded("intel/26.0")' ;;
+  vista)     VTK_COMPILER="gcc/13.2.0"; VTK_COMPILER_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
+esac
+
+cat > $RPM_BUILD_ROOT/%{MODULE_DIR}/%{MODULE_FILENAME} << EOF
 
 local help_msg=[[
 The %{MODULE_VAR} module defines the following environment variables:
@@ -213,9 +225,17 @@ load("qt6")
 -- libgcc_s/libssp anywhere in this install, and readelf NEEDED confirms
 -- libvtkCommonCore-9.5.so.9.5 genuinely requires all three. load("qt6")
 -- above already pulls this in transitively (qt6's own modulefile loads
--- it too), but declared explicitly here too since it's VTK's own direct
--- need, not just a side effect of the Qt6 dependency.
-load("gcc/13.2.0")
+-- it too, itself guarded the same way), but declared explicitly here too
+-- since it's VTK's own direct need, not just a side effect of the Qt6
+-- dependency. Guarded (2026-08-15, was unconditional) for the same reason
+-- as Qt6/qt6-tar.spec's own load(): an unconditional load() here would
+-- risk swapping out an already-loaded, ABI-compatible Intel compiler
+-- (e.g. if VTK is loaded alongside VisIt, which loads its own Intel
+-- compiler first on ls6/stampede3) via Lmod's family("compiler")
+-- exclusivity.
+if not ($VTK_COMPILER_ISLOADED_CHECK) then
+    load("$VTK_COMPILER")
+end
 
 -- Create environment variables.
 local pkg_dir           = "%{INSTALL_DIR}"
@@ -224,7 +244,7 @@ family("%{pkg_base_name}")
 prepend_path(    "PATH",                pathJoin(pkg_dir, "bin"))
 -- lib64/, not lib/ -- see VTK's actual install layout. No LD_LIBRARY_PATH
 -- for VTK's *own* libraries deliberately -- its RUNPATH is already
--- $ORIGIN-relative throughout (confirmed via readelf, unlike
+-- \$ORIGIN-relative throughout (confirmed via readelf, unlike
 -- Paraview/Visit which needed prep_for_rpm.sh's backfill). Only Qt6 needs
 -- LD_LIBRARY_PATH, handled by load("qt6") above.
 prepend_path(    "MODULEPATH",         "%{MODULE_PREFIX}/%{pkg_base_name}%{pkg_version}/modulefiles")

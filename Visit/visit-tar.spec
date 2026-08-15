@@ -113,12 +113,28 @@ Group: System Environment/Base
 %package %{PACKAGE}
 Summary: VisIt 3.5.0 local binary install
 Group: System Environment/Base
+# xcb-util/xkbcommon-x11 runtime deps for the bundled Qt6 xcb platform
+# plugin (lib/qtplugins/platforms/libqxcb.so, which IS still bundled --
+# genuinely built by this project's own Qt6, proper $ORIGIN RPATH already,
+# unlike these raw AppStream/EPEL files). Same fix as Qt6/qt6-tar.spec and
+# Paraview/paraview6-tar.spec: switched from bundling (rpm2cpio-extracted,
+# zero-RPATH copies -- the actual trigger for a whole session's worth of
+# patchelf alignment-corruption debugging on ls6) to Requires: on the
+# target system's own packages. prep_for_rpm.sh no longer copies these in.
+Requires: xcb-util-cursor
+Requires: xcb-util-image
+Requires: xcb-util-keysyms
+Requires: xcb-util-renderutil
+Requires: xcb-util-wm
+Requires: libxkbcommon-x11
 %description package
 VisIt 3.5.0 visualization software, built via build_visit against the
-promoted Qt6 (TaccVisBuildSystem/Qt6/). Includes VisIt's own private
-Mesa/LLVM build (used by vtk-osmesa's runtime OSMesa provider — see
-VTK/prep_for_rpm.sh). Installed from a pre-built tarball, not rebuilt
-here.
+promoted Qt6 (TaccVisBuildSystem/Qt6/). Depends on the qt6 module
+(load("qt6") in the modulefile) and the target system's own xcb-util/
+xkbcommon-x11 packages (Requires: above) rather than bundling private
+copies. Includes VisIt's own private Mesa/LLVM build (used by
+vtk-osmesa's runtime OSMesa provider — see VTK/prep_for_rpm.sh). Installed
+from a pre-built tarball, not rebuilt here.
 
 %package %{MODULEFILE}
 Summary: VisIt 3.5.0 modulefile
@@ -170,10 +186,19 @@ if [ "$TACC_SYSTEM" = "unknown" ]; then
   echo "ERROR: unknown TACC system"; exit 1
 fi
 
+# ls6/stampede3 (2026-08-15): bumped to each system's actual latest Intel
+# (intel/24.1, intel/26.0) -- the old intel/19.1.1/intel/24.0 backed onto
+# gcc/9.4.0/an unconfirmed-but-older gcc respectively, too old for the
+# promoted Qt6's GCC-13.2(+)-ABI need and the root cause of a whole
+# session's worth of patchelf alignment-corruption debugging on ls6. See
+# Visit/{ls6,stampede3}/visit.bld for the full reasoning. impi/python
+# companion versions below are carried over UNVERIFIED from the old intel
+# pairings -- confirm with `module spider impi`/`module spider python{,3}`
+# while the new intel version is loaded before relying on this.
 case $TACC_SYSTEM in
   frontera)  RUNTIME_MODULES='"gcc/13.2.0", "impi/21.9.0"' ;;
-  ls6)       RUNTIME_MODULES='"intel/19.1.1", "impi/19.0.9", "python3/3.9.7"' ;;
-  stampede3) RUNTIME_MODULES='"intel/24.0", "impi/21.11", "python/3.9.18"' ;;
+  ls6)       RUNTIME_MODULES='"intel/24.1", "impi/19.0.9", "python3/3.9.7"' ;;
+  stampede3) RUNTIME_MODULES='"intel/26.0", "impi/21.11", "python/3.9.18"' ;;
   vista)     RUNTIME_MODULES='"ucc/1.7.0", "ucx/1.20.0", "xalt/3.1", "gcc/13.2.0", "openmpi/5.0.5"' ;;
 esac
 
@@ -269,6 +294,17 @@ setenv("TACC_%{MODULE_VAR}_DEBUG","1")
 -- for the per-system derivation and the objdump/ldd evidence.
 load($RUNTIME_MODULES)
 
+-- Qt6 core libs (libQt6*.so*) are no longer bundled either (2026-08-15 --
+-- see prep_for_rpm.sh, which now deletes them from the staged copy) --
+-- load the shared qt6 module instead, same pattern VTK's own modulefile
+-- already uses. Not guarded with isloaded() the way Qt6/Paraview's own
+-- load() of the compiler is: this is loading qt6 itself, not a compiler,
+-- so there's no family("compiler") exclusivity risk here -- qt6 loading
+-- cleanly coexists with whichever Intel/gcc compiler $RUNTIME_MODULES
+-- above already loaded (qt6's own modulefile has its own isloaded() guard
+-- for its compiler need, see Qt6/qt6-tar.spec).
+load("qt6")
+
 -- Create environment variables.
 local pkg_dir           = "%{INSTALL_DIR}"
 
@@ -276,15 +312,19 @@ family("%{pkg_base_name}")
 prepend_path(    "PATH",                pathJoin(pkg_dir, "bin"))
 -- Without this, Qt's font engine finds no fonts at all and renders text as
 -- boxes/tofu instead of glyphs -- confirmed 2026-07-28 against a real
--- install. Same fix as Qt6/paraview6(-osmesa)-tar.spec's modulefiles, which
--- this one didn't inherit since it doesn't load("qt6") (VisIt bundles its
--- own Qt6 copy instead).
+-- install. Same fix as Qt6/paraview6(-osmesa)-tar.spec's modulefiles --
+-- set explicitly here too (harmless duplicate of qt6's own setenv of the
+-- same variable/value, now that load("qt6") above pulls that in too)
+-- rather than relying on load order.
 setenv(          "QT_QPA_FONTDIR",       "$QT_FONTDIR")
--- No LD_LIBRARY_PATH here, deliberately -- prep_for_rpm.sh's RPATH
--- backfill already makes it unneeded, and setting it risks two-way
--- shadowing against other loaded modules' own LD_LIBRARY_PATH. See
--- Paraview/RPM-PACKAGING-NOTES.md, "Modulefile: don't set
--- LD_LIBRARY_PATH", and this project's own RPM-PACKAGING-NOTES.md point 4.
+-- Still no direct LD_LIBRARY_PATH prepend_path here -- genuinely-built
+-- VisIt libraries keep their own \$ORIGIN-relative RUNPATH
+-- (prep_for_rpm.sh's clean_rpaths backfill), so it's unneeded for those,
+-- and setting it risks two-way shadowing against other loaded modules'
+-- own LD_LIBRARY_PATH. See Paraview/RPM-PACKAGING-NOTES.md, "Modulefile:
+-- don't set LD_LIBRARY_PATH", and this project's own RPM-PACKAGING-
+-- NOTES.md point 4. Qt6's own core libs (no longer bundled) get their
+-- LD_LIBRARY_PATH from load("qt6") above instead, same as VTK/ParaView.
 prepend_path(    "MODULEPATH",         "%{MODULE_PREFIX}/%{pkg_base_name}%{pkg_version}/modulefiles")
 
 setenv( "%{MODULE_VAR}_DIR",            pkg_dir)

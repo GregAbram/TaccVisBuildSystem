@@ -222,44 +222,32 @@ echo "  version dir: $VERSION_DIR"
 
 LIBDIR="$STAGE/$VERSION_DIR/linux-x86_64/lib"
 
-# libQt6DBus.so.6 -- confirmed missing 2026-07-28 via ldd against a real
-# installed module on stampede3: libQt6Gui.so.6 (and everything that
-# transitively depends on it -- OpenGL, OpenGLWidgets, PrintSupport, Svg,
-# UiTools, Widgets, XcbQpa) needs it, but build_visit's own install step
-# never copies it into install/<version>/linux-x86_64/lib/, even though
-# VisIt was built against the promoted Qt6 (which has it). Unlike Paraview's
-# fixup_bundle, there's no general dependency-closure step here, and this
-# spec's modulefile deliberately sets no LD_LIBRARY_PATH (see
-# visit-tar.spec) -- so it has to be physically bundled in, same as Qt6's
-# own prep_for_rpm.sh bundles its rpm2cpio xcb-util deps.
-QT6_LIBDIR="$HERE/../Qt6/build/$SYSTEM/qt6/lib"
-if [[ -f "$QT6_LIBDIR/libQt6DBus.so.6" ]]; then
-    # Copy the whole libQt6DBus.so* family, not just the .so.6 name -- that's
-    # a symlink to the real libQt6DBus.so.6.8.3, and `cp -a` on a single
-    # symlink copies the link itself, not its target, leaving a dangling
-    # link in $LIBDIR (confirmed 2026-07-28: exactly this happened on a real
-    # install). Matches Qt6/prep_for_rpm.sh's own *.so* glob bundling.
-    echo "  bundling libQt6DBus.so* (missing from build_visit's own install, needed by libQt6Gui.so.6)"
-    cp -a "$QT6_LIBDIR"/libQt6DBus.so* "$LIBDIR/"
-else
-    echo "  WARNING: $QT6_LIBDIR/libQt6DBus.so.6 not found -- libQt6Gui.so.6 and its dependents will fail to load"
-fi
-
-# xcb-util/xkbcommon-x11 deps (libxcb-cursor, -icccm, -image, -keysyms,
-# -render-util, libxkbcommon-x11) -- same story as libQt6DBus.so above:
-# needed by Qt6's own libQt6XcbQpa.so.6 platform plugin (confirmed missing
-# 2026-07-28, starting with libxcb-cursor), AppStream/EPEL-only so not on
-# the base OS, rpm2cpio-extracted by Qt6/setup_deps.sh but never copied
-# into build_visit's install. Bundle the whole deps dir wholesale, same as
-# Qt6/prep_for_rpm.sh's own DEPSDIR step, rather than chasing these one
-# library at a time.
-QT6_DEPSDIR="$HERE/../Qt6/sources/$SYSTEM/deps/usr/lib64"
-if [[ -d "$QT6_DEPSDIR" ]]; then
-    echo "  bundling rpm2cpio xcb-util/xkbcommon-x11 deps into lib/ ($(find "$QT6_DEPSDIR" -maxdepth 1 -name '*.so*' | wc -l) files)"
-    cp -a "$QT6_DEPSDIR"/*.so* "$LIBDIR/"
-else
-    echo "  WARNING: $QT6_DEPSDIR not found -- libQt6XcbQpa.so.6 will be missing its runtime deps"
-fi
+# Qt6 core libs (libQt6*.so*) -- build_visit's own CPack packaging
+# physically bundles these (built against the promoted Qt6, see
+# visit.bld's own symlink trick), same mechanical "not resolved from
+# /lib,/usr/lib,/usr/local/lib" bundling ParaView's fixup_bundle does.
+# Previously this script *added to* that bundle rather than replacing it
+# -- copying in libQt6DBus.so* (confirmed missing 2026-07-28: build_visit's
+# own install never included it, even though libQt6Gui.so.6 and everything
+# depending on it -- OpenGL/OpenGLWidgets/PrintSupport/Svg/UiTools/Widgets/
+# XcbQpa -- needs it) and the rpm2cpio-extracted xcb-util/xkbcommon-x11
+# deps (needed by libQt6XcbQpa.so.6, AppStream/EPEL-only, not on the base
+# OS). Both of those were themselves raw, zero-RPATH files -- the actual
+# trigger for a whole session's worth of patchelf $ORIGIN-backfill
+# alignment-corruption debugging on ls6 (2026-08).
+#
+# Switched (2026-08-15) to deleting ALL bundled Qt6 core libs here and
+# relying on load("qt6") + Requires: instead (see visit-tar.spec's
+# modulefile and %{PACKAGE} subpackage) -- same fix as
+# Paraview/prep_for_rpm.sh's unbundle_shared_deps(), and it makes the
+# libQt6DBus.so gap-fill unnecessary too (the whole family comes from the
+# qt6 module now, not a partial private copy). Does NOT touch
+# lib/qtplugins/ (platforms/libqxcb.so etc.) -- confirmed via patchelf
+# --print-rpath those are genuinely built by this project's own Qt6, with
+# a proper $ORIGIN RPATH already, safe to keep bundling same as
+# ParaView's plugins/.
+echo "  un-bundling Qt6 core libs (now load(\"qt6\") + Requires:, not physically copied)"
+rm -f "$LIBDIR"/libQt6*.so*
 
 echo "  stripping vestigial /work RPATH entries + backfilling \$ORIGIN..."
 clean_rpaths "$STAGE/$VERSION_DIR/linux-x86_64"

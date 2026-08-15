@@ -215,6 +215,15 @@ touch $RPM_BUILD_ROOT/%{MODULE_DIR}/.tacc_module_canary
 ########### Do Not Remove #############
 #######################################
 
+# Per-system compiler this variant was actually built with -- same
+# values/reasoning as vtk-tar.spec's own guard (kept in sync).
+case $TACC_SYSTEM in
+  frontera)  VTK_COMPILER="gcc/13.2.0"; VTK_COMPILER_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
+  ls6)       VTK_COMPILER="gcc/13.2.0"; VTK_COMPILER_ISLOADED_CHECK='isloaded("gcc/13.2.0") or isloaded("intel/24.1")' ;;
+  stampede3) VTK_COMPILER="gcc/16.1.0"; VTK_COMPILER_ISLOADED_CHECK='isloaded("gcc/16.1.0") or isloaded("intel/26.0")' ;;
+  vista)     VTK_COMPILER="gcc/13.2.0"; VTK_COMPILER_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
+esac
+
 cat > $RPM_BUILD_ROOT/%{MODULE_DIR}/%{MODULE_FILENAME} << EOF
 
 local help_msg=[[
@@ -244,8 +253,12 @@ load("$MPI_MODULE")
 -- Same compiler-runtime gap as vtk-tar.spec's GUI variant (confirmed
 -- 2026-07-10: no libstdc++/libgcc_s/libssp bundled here either) -- no
 -- qt6 dependency to inherit it from transitively this time, so this is
--- the only place it's declared for this variant.
-load("gcc/13.2.0")
+-- the only place it's declared for this variant. Guarded the same way as
+-- vtk-tar.spec's own load() (2026-08-15, was unconditional) to avoid
+-- swapping out an already-loaded, ABI-compatible Intel compiler.
+if not ($VTK_COMPILER_ISLOADED_CHECK) then
+    load("$VTK_COMPILER")
+end
 
 -- Create environment variables. bin/,lib64/,mesagl/,llvm/ are all direct
 -- children of pkg_dir -- see the PERCENTinstall cp -a note above.
@@ -263,7 +276,7 @@ prepend_path(    "PATH",                pathJoin(pkg_dir, "bin"))
 -- libOSMesa.so is dlopen'd at runtime, not linked -- no RPATH mechanism
 -- can cover it regardless of how clean the rest of this install is, so
 -- unlike this module's own lib64/ (which doesn't need LD_LIBRARY_PATH,
--- RUNPATH is already $ORIGIN-relative throughout), the bundled Mesa/LLVM
+-- RUNPATH is already \$ORIGIN-relative throughout), the bundled Mesa/LLVM
 -- genuinely does.
 prepend_path(    "LD_LIBRARY_PATH",     pathJoin(pkg_dir, "mesagl/lib"))
 prepend_path(    "LD_LIBRARY_PATH",     pathJoin(pkg_dir, "llvm/lib"))
