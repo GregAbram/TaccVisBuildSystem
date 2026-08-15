@@ -84,11 +84,15 @@ mkdir -p "$BLDDIR"
 cd "$BLDDIR"
 
 echo "CMAKE VERSION: $(cmake --version | head -1)"
-  # Plain "6.1.1" (2026-08-15) requires setup_deps.sh's paraview-superbuild
-  # clone to be pinned to the v6.1.1 tag -- an unpinned clone of upstream's
-  # default branch drifts past this selectable_source entry (confirmed
-  # live: a fresh unpinned clone only offered "6.2.0-RC1"/"git"/"source").
-  # See setup_deps.sh's own comment on that clone for the full story.
+  # Plain "6.1.1" below (2026-08-15) requires setup_deps.sh's
+  # paraview-superbuild clone to be pinned to the v6.1.1 tag -- an
+  # unpinned clone of upstream's default branch drifts past this
+  # selectable_source entry (confirmed live: a fresh unpinned clone only
+  # offered "6.2.0-RC1"/"git"/"source"). See setup_deps.sh's own comment
+  # on that clone for the full story. ospray/ispc's default source
+  # selections are also stale in the pinned v6.1.1 tag, hit immediately
+  # after fixing paraview's -- pinned those explicitly below too, matching
+  # vista's pv.bld/pvo.bld, which already did this for the same reason.
 cmake "$SRC" \
   -G"Unix Makefiles" \
   -DCMAKE_INSTALL_PREFIX="$PVDIR" \
@@ -108,6 +112,8 @@ cmake "$SRC" \
   -Dparaview_SOURCE_SELECTION=6.1.1 \
   -DENABLE_ispc=ON \
   -DENABLE_embree=ON \
+  -Dospray_SOURCE_SELECTION=2.12.0 \
+  -Dispc_SOURCE_SELECTION=2.12.0 \
   -DENABLE_openimagedenoise=ON \
   -DENABLE_catalyst=ON \
   -DENABLE_adios2=ON \
