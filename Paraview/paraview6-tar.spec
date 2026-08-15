@@ -94,11 +94,28 @@ Group: System Environment/Base
 %package %{PACKAGE}
 Summary: ParaView 6.1 GUI local binary install
 Group: System Environment/Base
+# xcb-util/xkbcommon-x11 runtime deps for the bundled Qt6 xcb platform
+# plugin (libqxcb.so, which IS still bundled -- it's genuinely built by
+# this project's own Qt6, with a proper $ORIGIN RPATH already, unlike
+# these raw AppStream/EPEL files). Switched from bundling (rpm2cpio-
+# extracted, zero-RPATH copies -- the trigger for a session's worth of
+# patchelf alignment-corruption debugging) to Requires: on the target
+# system's own packages, same fix as Qt6/qt6-tar.spec. prep_for_rpm.sh no
+# longer copies these in (see its unbundle_shared_deps()).
+Requires: xcb-util-cursor
+Requires: xcb-util-image
+Requires: xcb-util-keysyms
+Requires: xcb-util-renderutil
+Requires: xcb-util-wm
+Requires: libxkbcommon-x11
 %description package
 ParaView 6.1 visualization software built via the paraview-superbuild.
 GUI variant (Qt6, no MPI). Includes OSPRay, embree, ISPC, OpenImageDenoise,
-adios2, catalyst, netcdf. Installed from a pre-built tarball (see
-TaccVisBuildSystem/Paraview/pv.bld + prep_for_rpm.sh), not rebuilt here.
+adios2, catalyst, netcdf. Depends on the qt6 module (load("qt6") in the
+modulefile) and the target system's own xcb-util/xkbcommon-x11 packages
+(Requires: above) rather than bundling private copies. Installed from a
+pre-built tarball (see TaccVisBuildSystem/Paraview/pv.bld +
+prep_for_rpm.sh), not rebuilt here.
 
 %package %{MODULEFILE}
 Summary: ParaView 6.1 GUI modulefile
@@ -239,7 +256,20 @@ touch $RPM_BUILD_ROOT/%{MODULE_DIR}/.tacc_module_canary
 ########### Do Not Remove #############
 #######################################
 
-cat > $RPM_BUILD_ROOT/%{MODULE_DIR}/%{MODULE_FILENAME} << 'EOF'
+# Per-system compiler ParaView was actually built with, and what (if
+# anything) already-loaded is known to satisfy that need without an
+# explicit load() -- same reasoning/values as Qt6/qt6-tar.spec (kept in
+# sync; ParaView's GUI variant doesn't use MPI so ls6/stampede3's guard is
+# only against a compiler-family conflict with VisIt's own Intel compiler,
+# which this GUI variant's own build never touches).
+case $TACC_SYSTEM in
+  frontera)  QT6_COMPILER="gcc/13.2.0"; QT6_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
+  ls6)       QT6_COMPILER="gcc/13.2.0"; QT6_ISLOADED_CHECK='isloaded("gcc/13.2.0") or isloaded("intel/24.1")' ;;
+  stampede3) QT6_COMPILER="gcc/16.1.0"; QT6_ISLOADED_CHECK='isloaded("gcc/16.1.0") or isloaded("intel/26.0")' ;;
+  vista)     QT6_COMPILER="gcc/13.2.0"; QT6_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
+esac
+
+cat > $RPM_BUILD_ROOT/%{MODULE_DIR}/%{MODULE_FILENAME} << EOF
 
 local help_msg=[[
 The %{MODULE_VAR} module defines the following environment variables:
@@ -261,13 +291,26 @@ setenv("TACC_%{MODULE_VAR}_DEBUG","1")
 -- Create environment variables.
 local pkg_dir           = "%{INSTALL_DIR}"
 
+-- Qt6 core libs (libQt6*.so*) are no longer bundled (see prep_for_rpm.sh's
+-- unbundle_shared_deps()) -- load the shared qt6 module instead, same
+-- pattern VTK's own modulefile already uses. Guarded, not unconditional
+-- (2026-08-15): see Qt6/qt6-tar.spec's own comment for why an
+-- unconditional load() here would risk swapping out an already-loaded,
+-- ABI-compatible Intel compiler via Lmod's family("compiler") exclusivity.
+if not ($QT6_ISLOADED_CHECK) then
+    load("$QT6_COMPILER")
+end
+load("qt6")
+
 family("%{pkg_base_name}")
 prepend_path(    "PATH",                pathJoin(pkg_dir, "bin"))
--- No LD_LIBRARY_PATH here, deliberately -- every bundled library's RUNPATH
--- is $ORIGIN-relative (prep_for_rpm.sh's clean_rpaths backfill), so it's
--- unneeded, and setting it risks two-way shadowing against other loaded
--- modules' own LD_LIBRARY_PATH. See ../RPM-PACKAGING-NOTES.md, "Modulefile:
--- don't set LD_LIBRARY_PATH".
+-- Still no direct LD_LIBRARY_PATH prepend_path here -- genuinely-built
+-- ParaView/VTK libraries keep their own \$ORIGIN-relative RUNPATH
+-- (prep_for_rpm.sh's clean_rpaths backfill), so it's unneeded for those,
+-- and setting it risks two-way shadowing against other loaded modules'
+-- own LD_LIBRARY_PATH. See ../RPM-PACKAGING-NOTES.md, "Modulefile: don't
+-- set LD_LIBRARY_PATH". Qt6's own core libs (no longer bundled) get their
+-- LD_LIBRARY_PATH from load("qt6") above instead, same as VTK.
 -- Without this, Qt's font engine finds no fonts at all and renders text as
 -- boxes/tofu instead of glyphs -- confirmed against a real install. Same
 -- value this system's own Paraview/stampede3/stampede3.env exports; the

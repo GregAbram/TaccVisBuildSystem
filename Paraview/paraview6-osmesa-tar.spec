@@ -217,6 +217,20 @@ touch $RPM_BUILD_ROOT/%{MODULE_DIR}/.tacc_module_canary
 ########### Do Not Remove #############
 #######################################
 
+# Per-system compiler runtime this variant was actually built with -- no
+# longer bundled (see prep_for_rpm.sh's unbundle_shared_deps(), shared with
+# the GUI variant), so it needs an explicit load() now. This variant has
+# no Qt/GUI dependency at all, so unlike paraview6-tar.spec there's no
+# load("qt6") here -- just the compiler. Guarded the same way (isloaded()
+# check) since on ls6/stampede3 this could otherwise clobber VisIt's own
+# already-loaded Intel compiler via Lmod's family("compiler") exclusivity.
+case $TACC_SYSTEM in
+  frontera)  PV_COMPILER="gcc/13.2.0"; PV_COMPILER_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
+  ls6)       PV_COMPILER="gcc/13.2.0"; PV_COMPILER_ISLOADED_CHECK='isloaded("gcc/13.2.0") or isloaded("intel/24.1")' ;;
+  stampede3) PV_COMPILER="gcc/16.1.0"; PV_COMPILER_ISLOADED_CHECK='isloaded("gcc/16.1.0") or isloaded("intel/26.0")' ;;
+  vista)     PV_COMPILER="gcc/13.2.0"; PV_COMPILER_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
+esac
+
 cat > $RPM_BUILD_ROOT/%{MODULE_DIR}/%{MODULE_FILENAME} << EOF
 
 local help_msg=[[
@@ -242,6 +256,14 @@ setenv("TACC_%{MODULE_VAR}_DEBUG","1")
 -- entry already resolves the library itself) -- load it anyway for
 -- ibrun/SLURM PMI integration.
 load("$MPI_MODULE")
+
+-- Compiler runtime (libstdc++/libgcc_s/libssp) is no longer bundled
+-- (2026-08-15 -- see prep_for_rpm.sh's unbundle_shared_deps()); load it
+-- explicitly instead, guarded against an already-loaded, ABI-compatible
+-- Intel compiler the same way paraview6-tar.spec's modulefile is.
+if not ($PV_COMPILER_ISLOADED_CHECK) then
+    load("$PV_COMPILER")
+end
 
 -- Create environment variables.
 local pkg_dir           = "%{INSTALL_DIR}"

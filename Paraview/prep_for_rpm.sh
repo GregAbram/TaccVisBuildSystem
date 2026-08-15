@@ -184,6 +184,47 @@ clean_rpaths() {
     done
 }
 
+# unbundle_shared_deps DIR — delete files that fixup_bundle.unix.py swept
+# into DIR/lib purely because they were resolved from outside /lib,
+# /usr/lib, /usr/local/lib (its own bundling rule -- see
+# RPM-PACKAGING-NOTES.md) but that are now meant to come from elsewhere at
+# runtime instead of being physically bundled:
+#   - Qt6's own core libs (libQt6*.so*) -- from the qt6 module now
+#     (load("qt6") in the modulefile), not a private copy. Does NOT touch
+#     plugins/ (platforms/libqxcb.so, imageformats/, etc.) -- those are
+#     genuinely compiled by *this* Qt6 build with a proper $ORIGIN RPATH
+#     already (confirmed via patchelf --print-rpath, unlike the raw
+#     rpm2cpio xcb-util files below), and ParaView's own qt.conf expects
+#     them alongside its binary -- safe and correct to keep bundling.
+#   - xcb-util/xkbcommon-x11 raw .so files -- from a real system package
+#     now (Requires: in the spec), not a private rpm2cpio-extracted copy.
+#     These started with zero RPATH and were the actual trigger for the
+#     patchelf $ORIGIN-backfill alignment-corruption bug debugged
+#     extensively this session (2026-08) on ls6's VisIt/Qt6 bundles --
+#     not bundling them at all removes that failure mode here too, same
+#     as the fix already applied to Qt6/prep_for_rpm.sh.
+#   - compiler runtime (libstdc++/libgcc_s/libssp) -- from the compiler
+#     module now (load(), matching VTK's own already-correct pattern),
+#     not a private copy tied to whatever gcc paraview happened to
+#     compile with.
+# Safe because of standard ELF loader behavior: the binaries that needed
+# these keep whatever $ORIGIN-relative RPATH clean_rpaths() below leaves
+# on them (pointing at lib/, where these files used to be) -- when the
+# loader doesn't find a NEEDED soname there, it just continues past that
+# RPATH entry to LD_LIBRARY_PATH (populated by load("qt6")/the compiler
+# module) rather than failing outright.
+unbundle_shared_deps() {
+    local libdir="$1/lib"
+    [[ -d "$libdir" ]] || return 0
+    echo "  un-bundling Qt6 core libs + xcb-util/xkbcommon-x11 + compiler runtime (now Requires:/load(), not physically copied)"
+    rm -f "$libdir"/libQt6*.so*
+    rm -f "$libdir"/libxcb-cursor.so* "$libdir"/libxcb-icccm.so* \
+          "$libdir"/libxcb-image.so* "$libdir"/libxcb-keysyms.so* \
+          "$libdir"/libxcb-render-util.so* \
+          "$libdir"/libxkbcommon.so* "$libdir"/libxkbcommon-x11.so*
+    rm -f "$libdir"/libstdc++.so* "$libdir"/libgcc_s.so* "$libdir"/libssp.so*
+}
+
 # package NAME SRCDIR SENTINEL — stage, clean, tar
 package() {
     local name="$1" srcdir="$2" sentinel="$3"
@@ -197,6 +238,8 @@ package() {
 
     echo "  staging $srcdir -> $stage"
     cp -a "$srcdir" "$stage"
+
+    unbundle_shared_deps "$stage"
 
     echo "  stripping vestigial /work RPATH entries..."
     clean_rpaths "$stage" "$srcdir"
