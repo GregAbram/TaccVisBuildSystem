@@ -150,7 +150,26 @@ mkdir -p "$SOURCES"
                 https://gitlab.kitware.com/paraview/paraview-superbuild.git "$PV_SRC"
             cd "$PV_SRC" && git submodule update --init --recursive && cd "$TREE"
         else
-            echo "[setup_deps] paraview-superbuild already cloned"
+            # Self-heal: an already-cloned checkout might predate the
+            # v6.1.1 pin above (e.g. cloned on some other system, or
+            # before this fix landed here), left floating on whatever
+            # commit its own original unpinned clone happened to grab.
+            # Don't just trust "already cloned" -- verify it's actually
+            # at v6.1.1 and fix in place if not, so this self-corrects on
+            # every system without a manual `git checkout` (hit live:
+            # vista's own checkout needed exactly this).
+            cd "$PV_SRC"
+            CURRENT_SHA="$(git rev-parse HEAD 2>/dev/null || true)"
+            TARGET_SHA="$(git rev-parse v6.1.1^{commit} 2>/dev/null || true)"
+            if [[ -n "$TARGET_SHA" && "$CURRENT_SHA" == "$TARGET_SHA" ]]; then
+                echo "[setup_deps] paraview-superbuild already at v6.1.1"
+            else
+                echo "[setup_deps] paraview-superbuild exists but isn't at v6.1.1 -- fixing in place"
+                git fetch --depth 1 origin tag v6.1.1
+                git checkout v6.1.1
+                git submodule update --init --recursive
+            fi
+            cd "$TREE"
         fi
     fi
 
