@@ -133,12 +133,24 @@ mkdir -p "$SOURCES"
 
     if [[ ! -d "$SOURCES/visit/.git" ]]; then
         echo "[setup_deps] Cloning VisIt 3.5.0..."
+        # GIT_LFS_SKIP_SMUDGE=1: visit-dav/visit tracks its regression-test
+        # data (data/*.pdb, *.silo, etc.) via LFS, which this build never
+        # touches -- only the source tree under CMakeLists.txt matters here.
+        # Hit live (2026-08-16): upstream's own LFS budget was exhausted
+        # ("This repository exceeded its LFS budget"), which aborts a plain
+        # `git clone` mid-checkout even though every file we actually need
+        # already transferred fine. Skipping the smudge filter leaves LFS
+        # pointer files (small text stubs) in place for the untouched data/
+        # dir instead of fetching the real blobs, so the clone/checkout
+        # completes regardless of upstream's LFS quota.
+        export GIT_LFS_SKIP_SMUDGE=1
         git clone https://github.com/visit-dav/visit.git "$SOURCES/visit"
         cd "$SOURCES/visit"
         git fetch --tags
         git checkout v3.5.0
         git submodule sync --recursive
         git submodule update --init --recursive
+        unset GIT_LFS_SKIP_SMUDGE
     else
         echo "[setup_deps] sources/visit/ already cloned"
     fi

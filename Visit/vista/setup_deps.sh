@@ -105,12 +105,18 @@ mkdir -p "$SOURCES"
 
     if [[ ! -d "$SOURCES/visit/.git" ]]; then
         echo "[setup_deps] Cloning VisIt 3.5.0..."
+        # GIT_LFS_SKIP_SMUDGE=1: see Visit/stampede3/setup_deps.sh's own
+        # comment -- upstream's LFS budget for its regression-test data
+        # (unused by this build) can be exhausted, which otherwise aborts
+        # a plain clone mid-checkout.
+        export GIT_LFS_SKIP_SMUDGE=1
         git clone https://github.com/visit-dav/visit.git "$SOURCES/visit"
         cd "$SOURCES/visit"
         git fetch --tags
         git checkout v3.5.0
         git submodule sync --recursive
         git submodule update --init --recursive
+        unset GIT_LFS_SKIP_SMUDGE
     else
         echo "[setup_deps] sources/visit/ already cloned"
     fi
