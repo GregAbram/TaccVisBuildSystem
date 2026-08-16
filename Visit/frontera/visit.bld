@@ -85,10 +85,25 @@ export LD_LIBRARY_PATH="${DEPS_LIB}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 echo "[visit.bld] PKG_CONFIG_PATH set to: $PKG_CONFIG_PATH"
 echo "[visit.bld] LD_LIBRARY_PATH set to: $LD_LIBRARY_PATH"
 
-# Use ParaView's already-built Qt6 (TaccParaviewBuildSystem) instead of
-# building a second copy here. bv_qt.sh (bv_qt_initialize/_vars/host_profile)
-# is patched to read this and skip its own Qt build entirely.
-export EXTERNAL_QT_DIR="/work2/01249/gda/PV-superbuild/TaccParaviewBuildSystem/build/frontera/qt6"
+# Use this repo's own already-built Qt6 (Qt6/frontera/qt6.bld, its own
+# top-level project within TaccVisBuildSystem) instead of building a
+# second copy here. bv_qt.sh (bv_qt_initialize/_vars/host_profile) is
+# patched to read this and skip its own Qt build entirely.
+#
+# Was pointed at /work2/.../PV-superbuild/TaccParaviewBuildSystem/build/
+# frontera/qt6 -- a separate, external project living in gda's own
+# personal $WORK, outside this repo entirely. That's a hard cross-repo
+# AND cross-account dependency: this build runs as the "build" service
+# account, which has no read access into gda's private (0700) directory
+# tree at all (confirmed live 2026-08-16 -- gda's own qt6 install exists
+# and is otherwise readable, but every parent directory above it is
+# owner-only, so "build" gets EACCES on traversal, indistinguishable from
+# "missing" to a plain `[[ -f ... ]]` test). Per repo owner (2026-08-16):
+# TaccVisBuildSystem should never reach outside its own tree for this --
+# repointed at Qt6/frontera/qt6.bld's own install prefix
+# ($TREE/../Qt6/build/frontera/qt6, i.e. QT6DIR in that script), already
+# built successfully within this same repo/account.
+export EXTERNAL_QT_DIR="$(realpath -m "$TREE/../Qt6/build/frontera/qt6")"
 [[ -f "$EXTERNAL_QT_DIR/lib/cmake/Qt6/Qt6Config.cmake" ]] || {
     echo "[visit.bld] ERROR: EXTERNAL_QT_DIR has no Qt6Config.cmake: $EXTERNAL_QT_DIR"
     exit 1

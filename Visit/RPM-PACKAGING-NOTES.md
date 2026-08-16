@@ -70,14 +70,16 @@ diagnostic binaries hit this in the bare-env test. Per VTK/NOTES.md, VTK resolve
 the right subdir to `LD_LIBRARY_PATH`, so this is very likely a non-issue in real
 usage — flagged rather than treated as confirmed-broken.
 
-**2. Frontera specifically — the cross-repo Qt dependency.** `frontera/visit.bld` sets
-`EXTERNAL_QT_DIR` to **TPBS's** `build/frontera/qt6` (Qt 6.8.3) and patches `bv_qt.sh`
-so build_visit treats that as already-installed, rather than building VisIt's own
-Qt 6.4.2. This is documented in `README.md`'s "Known Quirks" section. For packaging
+**2. Frontera specifically — the cross-project Qt dependency.** `frontera/visit.bld` sets
+`EXTERNAL_QT_DIR` to this repo's own `Qt6/build/frontera/qt6` (Qt 6.8.3, built by
+`Qt6/frontera/qt6.bld`) and patches `bv_qt.sh` so build_visit treats that as
+already-installed, rather than building VisIt's own Qt 6.4.2. (Previously pointed at a
+separate external project, TPBS, outside this repo and this build account entirely —
+repointed 2026-08-16, see `README.md`'s "Known Quirks" section.) For packaging
 purposes this means:
 
 - Frontera's VisIt binaries almost certainly link against Qt at that absolute
-  `TaccParaviewBuildSystem/build/frontera/qt6/lib` path — check with `readelf -d`
+  `Qt6/build/frontera/qt6/lib` path — check with `readelf -d`
   whether that's baked in as `RUNPATH`/`RPATH` the same way ParaView's own executables
   briefly were before Qt got bundled into `paraview-install`.
 - Unlike ParaView (which bundles Qt into its own install tree via `fixup_bundle`),
@@ -92,10 +94,11 @@ purposes this means:
 
 > **Planned change:** the intent is to supersede this entirely with a proper,
 > admin-managed `qt6` TACC module — both Frontera's ParaView build and VisIt's
-> `EXTERNAL_QT_DIR` would point at that module instead of at TPBS's private build
-> tree. This is a real fix, not a workaround: it replaces a dependency on one user's
-> build output under `/work/01249/gda/...` with a versioned system dependency in the
-> same category as the existing `openmpi`/`gcc` module dependencies. `paraview6.spec`
+> `EXTERNAL_QT_DIR` would point at that module instead of at this repo's own
+> `Qt6/build/frontera/qt6`. This is a real fix, not a workaround: it replaces a
+> same-repo build-time dependency on one build's output tree with a versioned system
+> dependency in the same category as the existing `openmpi`/`gcc` module dependencies.
+> `paraview6.spec`
 > already assumes this module exists (`module load qt6`), so this brings VisIt in
 > line with where ParaView's own spec is already heading. One thing that does *not*
 > change once this lands: ParaView's own bundling outcome. `fixup_bundle.unix.py`

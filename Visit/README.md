@@ -87,13 +87,21 @@ applies patches (bv_cmake.sh bootstrap-flags typo, WindowMetrics.C xcb guards),
 then invokes `build_visit --parallel --cmake --mesagl`.
 
 **Frontera only:** `visit.bld` does not build its own Qt. It points `EXTERNAL_QT_DIR`
-at `TaccParaviewBuildSystem/build/frontera/qt6` (Qt 6.8.3, built by the *other* repo,
-[TaccParaviewBuildSystem](../PV-superbuild/TaccParaviewBuildSystem)) and patches
-`bv_qt.sh` to treat that as already installed. This means **Frontera's VisIt build
-has a hard, cross-repo dependency**: TPBS must have already built qt6 for frontera
-before `visit.bld` can succeed there, and if that qt6 install is ever moved, rebuilt,
-or wiped, VisIt's frontera build breaks with it. ls6/stampede3/vista have no such
-dependency — they let `build_visit` build its own bundled Qt (6.4.2) in-tree as usual.
+at this repo's own `Qt6/build/frontera/qt6` (Qt 6.8.3, built by `Qt6/frontera/qt6.bld`,
+its own top-level project within TaccVisBuildSystem) and patches `bv_qt.sh` to treat
+that as already installed. This means **Frontera's VisIt build depends on Qt6 having
+already been built for frontera** via `Qt6/build.sh` (or `build.sh qt6` at the repo
+root) first — if that install is ever moved, rebuilt, or wiped, VisIt's frontera build
+breaks with it. ls6/stampede3/vista have no such dependency — they let `build_visit`
+build its own bundled Qt (6.4.2) in-tree as usual.
+
+`EXTERNAL_QT_DIR` previously pointed outside this repo entirely, at a separate,
+older project (`/work2/.../PV-superbuild/TaccParaviewBuildSystem/build/frontera/qt6`,
+in `gda`'s own personal `$WORK`) -- a hard cross-repo *and* cross-account dependency,
+since this build runs as the `build` service account, which has no read access into
+that owner-only (`0700`) directory tree at all. Repointed at this repo's own Qt6
+project (2026-08-16): TaccVisBuildSystem should never need to reach outside its own
+tree.
 
 ### Both steps via `build.sh`
 
@@ -158,18 +166,29 @@ specifically because that directory holds only the xcb-util/xkbcommon-x11 extrac
 no compiler runtime libs — so it can't shadow GCC 13.2's `libstdc++.so.6` the way a
 broader deps tree would.
 
-**Frontera — reuses ParaView's Qt6 instead of building its own.**  `visit.bld` sets
-`EXTERNAL_QT_DIR=TaccParaviewBuildSystem/build/frontera/qt6` (an absolute path into
-the *separate* [TaccParaviewBuildSystem](../PV-superbuild/TaccParaviewBuildSystem)
-repo/build) and patches `bv_qt.sh` (five function bodies: `bv_qt_is_installed`,
-`bv_qt_ensure`, the `QT_VERSION` default, `bv_qt_host_profile`, `bv_qt_initialize_vars`)
-so build_visit treats that external Qt 6.8.3 as already built rather than trying to
-build its own (VisIt 3.5.0 defaults to Qt 6.4.2). The patch is idempotent — it checks
-for `EXTERNAL_QT_DIR` already present in `bv_qt.sh` and skips if so — so it survives
-repeat runs and re-applies itself if `build/frontera/src/` is ever wiped and
-re-populated by `setup_deps.sh`. **Consequence:** Frontera's VisIt build cannot succeed
-until TPBS has built qt6 for frontera, and stays broken if that qt6 install moves or
-is rebuilt elsewhere. ls6/stampede3/vista are unaffected — they let `build_visit`
+**Frontera — reuses this repo's own Qt6 instead of building its own.**  `visit.bld` sets
+`EXTERNAL_QT_DIR=$TREE/../Qt6/build/frontera/qt6` (this repo's own `Qt6/frontera/qt6.bld`
+output, its own top-level project within TaccVisBuildSystem) and patches `bv_qt.sh`
+(five function bodies: `bv_qt_is_installed`, `bv_qt_ensure`, the `QT_VERSION` default,
+`bv_qt_host_profile`, `bv_qt_initialize_vars`) so build_visit treats that Qt 6.8.3 as
+already built rather than trying to build its own (VisIt 3.5.0 defaults to Qt 6.4.2).
+The patch is idempotent — it checks for `EXTERNAL_QT_DIR` already present in `bv_qt.sh`
+and skips if so — so it survives repeat runs and re-applies itself if
+`build/frontera/src/` is ever wiped and re-populated by `setup_deps.sh`.
+**Consequence:** Frontera's VisIt build cannot succeed until this repo's own Qt6 has
+been built for frontera (`Qt6/build.sh` or `build.sh qt6` at the repo root), and stays
+broken if that qt6 install moves or is rebuilt elsewhere.
+
+Previously pointed outside this repo entirely, at a separate, older project
+(`/work2/.../PV-superbuild/TaccParaviewBuildSystem/build/frontera/qt6`, in `gda`'s own
+personal `$WORK`) — a hard cross-repo *and* cross-account dependency, since this build
+runs as the `build` service account, which has no read access into that owner-only
+(`0700`) directory tree at all (hit live 2026-08-16: the file genuinely existed, but
+`build` got `EACCES` traversing into it, indistinguishable from "missing" to a plain
+`[[ -f ... ]]` test). Repointed at this repo's own Qt6 project per the repo owner
+(2026-08-16): TaccVisBuildSystem should never reach outside its own tree for this.
+
+ls6/stampede3/vista are unaffected — they let `build_visit`
 build its own bundled Qt 6.4.2 in-tree, which is also why only those three systems
 need the CPack `xcbglintegrations` workaround below (Frontera's external Qt already
 has real plugins there).
