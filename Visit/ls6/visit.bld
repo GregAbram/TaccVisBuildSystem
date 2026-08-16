@@ -99,6 +99,18 @@ if [[ -f "$BV_CMAKE_SH" ]]; then
     else
         echo "[visit.bld] bv_cmake.sh already patched."
     fi
+
+    # bv_cmake.sh's CMAKE_SHA256_CHECKSUM is hardcoded for its own default
+    # CMAKE_VERSION (3.31.8) and doesn't update when we override
+    # CMAKE_VERSION="3.24.4" above -- see Visit/stampede3/visit.bld's own
+    # comment for the full story (hit live there 2026-08-16; checksum
+    # independently verified against Kitware's release asset).
+    if grep -q 'CMAKE_SHA256_CHECKSUM="e3cde3ca83dc2d3212105326b8f1b565116be808394384007e7ef1c253af6caa"' "$BV_CMAKE_SH"; then
+        echo "[visit.bld] Patching bv_cmake.sh CMAKE_SHA256_CHECKSUM for our CMAKE_VERSION=3.24.4 override..."
+        sed -i 's/CMAKE_SHA256_CHECKSUM="e3cde3ca83dc2d3212105326b8f1b565116be808394384007e7ef1c253af6caa"/CMAKE_SHA256_CHECKSUM="32c9e499510eff7070d3f0adfbabe0afea2058608c5fa93e231beb49fbfa2296"/' "$BV_CMAKE_SH"
+    else
+        echo "[visit.bld] bv_cmake.sh CMAKE_SHA256_CHECKSUM already patched."
+    fi
 fi
 
 patch_window_metrics() {

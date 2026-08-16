@@ -115,6 +115,18 @@ into `build/{system}/` to satisfy this check without duplicating the file.
 build_visit selects (3.31.8) triggers a Threads::Threads scope-promotion error in Qt's
 cmake build; 3.24.4 (from Kitware releases, not the VisIt third-party URL) avoids it.
 
+**bv_cmake.sh checksum stale for the 3.24.4 pin above.** `bv_cmake.sh`'s
+`CMAKE_SHA256_CHECKSUM` is an unconditional `export` matching only its own
+built-in default `CMAKE_VERSION` (3.31.8) — it isn't derived from
+`CMAKE_VERSION`, so overriding that to 3.24.4 (previous item) guarantees a
+checksum failure ("sha256sum failed") even though the downloaded
+`cmake-3.24.4.tar.gz` is perfectly correct. Hit live 2026-08-16 on
+stampede3. `visit.bld` patches the constant to 3.24.4's real checksum
+(`32c9e499510eff7070d3f0adfbabe0afea2058608c5fa93e231beb49fbfa2296`,
+independently verified against Kitware's own release asset — the same
+URL `fetch-third-party.sh` uses) right alongside the bootstrap-flags-typo
+patch below.
+
 **bv_cmake.sh bootstrap-flags typo.** VisIt 3.5.0's `bv_cmake.sh` has a missing `-D` in
 `CMAKE_BOOTSTRAP_FLAGS`, causing cmake's `./bootstrap` to fail with "source directory
 CMake_HAVE_CXX_UNIQUE_PTR=1 does not exist".  `visit.bld` patches this idempotently.
