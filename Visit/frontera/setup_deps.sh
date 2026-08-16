@@ -147,7 +147,7 @@ done
 
 # cmake double-staging: build_visit's parallel step looks for cmake-*.tar.gz
 # in START_DIR (= $BUILD), not just third_party/
-CMAKE_TB="cmake-3.24.4.tar.gz"
+CMAKE_TB="cmake-3.26.6.tar.gz"
 [[ ! -f "$BUILD/$CMAKE_TB" ]] && ln -sf "$SOURCES/third-party/$CMAKE_TB" "$BUILD/$CMAKE_TB"
 
 echo ""

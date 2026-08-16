@@ -95,7 +95,7 @@ check_sources() {
     local src="$SOURCES/$system"
     local parts=()
     [[ -d "$SOURCES/visit/.git" ]]            && parts+=("visit-src") || parts+=("${YLW}visit-src missing${NC}")
-    [[ -d "$SOURCES/third-party" ]] && [[ -f "$SOURCES/third-party/cmake-3.24.4.tar.gz" ]] \
+    [[ -d "$SOURCES/third-party" ]] && [[ -f "$SOURCES/third-party/cmake-3.26.6.tar.gz" ]] \
                                               && parts+=("tarballs")  || parts+=("${YLW}tarballs missing${NC}")
     case "$system" in
         frontera)

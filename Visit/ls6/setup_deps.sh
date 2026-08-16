@@ -175,7 +175,7 @@ for f in "$SOURCES/third-party/"*; do
     ln -sf "$f" "$BUILD/third_party/$(basename "$f")" 2>/dev/null || true
 done
 
-CMAKE_TB="cmake-3.24.4.tar.gz"
+CMAKE_TB="cmake-3.26.6.tar.gz"
 [[ ! -f "$BUILD/$CMAKE_TB" ]] && ln -sf "$SOURCES/third-party/$CMAKE_TB" "$BUILD/$CMAKE_TB"
 
 echo ""

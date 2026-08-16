@@ -11,7 +11,7 @@ VISIT_TAG="v3.5.0"
 TP_BASE="https://github.com/visit-dav/third-party/releases/download/${VISIT_TAG}"
 
 FILE_URLS=(
-    "cmake-3.24.4.tar.gz|https://github.com/Kitware/CMake/releases/download/v3.24.4/cmake-3.24.4.tar.gz"
+    "cmake-3.26.6.tar.gz|https://github.com/Kitware/CMake/releases/download/v3.26.6/cmake-3.26.6.tar.gz"
     "zlib-1.3.1.tar.xz|${TP_BASE}/zlib-1.3.1.tar.xz"
     "ninja-1.12.1.tar.gz|${TP_BASE}/ninja-1.12.1.tar.gz"
     "Python-3.13.9.tgz|${TP_BASE}/Python-3.13.9.tgz"

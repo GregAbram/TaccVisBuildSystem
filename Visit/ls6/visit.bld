@@ -54,7 +54,7 @@ module list 2>&1
 export CC=gcc CXX=g++
 echo "[visit.bld] CC=$CC  CXX=$CXX  $(gcc --version | head -1)"
 
-export CMAKE_VERSION="3.24.4"
+export CMAKE_VERSION="3.26.6"
 JOBS=8
 
 # intel/24.1 may put its bundled Python (with older Cython) on PATH,
@@ -102,12 +102,13 @@ if [[ -f "$BV_CMAKE_SH" ]]; then
 
     # bv_cmake.sh's CMAKE_SHA256_CHECKSUM is hardcoded for its own default
     # CMAKE_VERSION (3.31.8) and doesn't update when we override
-    # CMAKE_VERSION="3.24.4" above -- see Visit/stampede3/visit.bld's own
-    # comment for the full story (hit live there 2026-08-16; checksum
+    # CMAKE_VERSION above -- see Visit/stampede3/visit.bld's own comment
+    # for the full story, including why the pin moved from 3.24.4 to
+    # 3.26.6 (VisIt's own CMakeLists.txt requires cmake >= 3.26; checksum
     # independently verified against Kitware's release asset).
     if grep -q 'CMAKE_SHA256_CHECKSUM="e3cde3ca83dc2d3212105326b8f1b565116be808394384007e7ef1c253af6caa"' "$BV_CMAKE_SH"; then
-        echo "[visit.bld] Patching bv_cmake.sh CMAKE_SHA256_CHECKSUM for our CMAKE_VERSION=3.24.4 override..."
-        sed -i 's/CMAKE_SHA256_CHECKSUM="e3cde3ca83dc2d3212105326b8f1b565116be808394384007e7ef1c253af6caa"/CMAKE_SHA256_CHECKSUM="32c9e499510eff7070d3f0adfbabe0afea2058608c5fa93e231beb49fbfa2296"/' "$BV_CMAKE_SH"
+        echo "[visit.bld] Patching bv_cmake.sh CMAKE_SHA256_CHECKSUM for our CMAKE_VERSION=3.26.6 override..."
+        sed -i 's/CMAKE_SHA256_CHECKSUM="e3cde3ca83dc2d3212105326b8f1b565116be808394384007e7ef1c253af6caa"/CMAKE_SHA256_CHECKSUM="070b9a2422e666d2c1437e2dab239a236e8a63622d0a8d0ffe9e389613d2b76a"/' "$BV_CMAKE_SH"
     else
         echo "[visit.bld] bv_cmake.sh CMAKE_SHA256_CHECKSUM already patched."
     fi

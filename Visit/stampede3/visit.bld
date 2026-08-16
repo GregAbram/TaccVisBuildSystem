@@ -54,7 +54,7 @@ module list 2>&1
 export CC=gcc CXX=g++
 echo "[visit.bld] CC=$CC  CXX=$CXX  $(gcc --version | head -1)"
 
-export CMAKE_VERSION="3.24.4"
+export CMAKE_VERSION="3.26.6"
 JOBS=8
 
 # intel/26.0 puts its bundled Python (with older Cython) on PATH.
@@ -117,17 +117,25 @@ if [[ -f "$BV_CMAKE_SH" ]]; then
     # only its own built-in default CMAKE_VERSION (3.31.8) -- it's an
     # unconditional `export`, not derived from CMAKE_VERSION, so it never
     # updates when a caller overrides CMAKE_VERSION the way this script
-    # does above (="3.24.4", to dodge the Threads::Threads scope-promotion
-    # error building Qt under 3.31.8 -- see README's "cmake version pinned"
-    # note). Hit live (2026-08-16): downloaded cmake-3.24.4.tar.gz verified
-    # correct (sha256 32c9e499...  -- confirmed independently against
-    # Kitware's own release asset, the same URL fetch-third-party.sh uses),
-    # but bv_cmake.sh rejected it because it was still checking against
-    # 3.31.8's hash (e3cde3ca...). Patch the constant to match the version
-    # we actually pin.
+    # does above. Patch the constant to match whatever version we
+    # actually pin -- currently 3.26.6, real checksum verified
+    # independently against Kitware's own release asset (the same URL
+    # fetch-third-party.sh uses).
+    #
+    # Version history of the pin itself: originally 3.31.8 (build_visit's
+    # own default) triggered a Threads::Threads scope-promotion error
+    # configuring VisIt's bundled Qt. Pinned down to 3.24.4 to dodge it
+    # (2026-08-15) -- but VisIt 3.5.0's own top-level CMakeLists.txt
+    # requires cmake >= 3.26, so 3.24.4 failed at the very first `cmake
+    # ..` invocation ("CMake 3.26 or higher is required"), hit live
+    # 2026-08-16. Bumped to 3.26.6 (2026-08-16): the latest 3.26.x patch
+    # release, closest to the known-working 3.24.4 while still meeting
+    # VisIt's own floor -- best available guess that it also avoids the
+    # Threads::Threads bug, UNCONFIRMED against an actual full build at
+    # the time of this commit.
     if grep -q 'CMAKE_SHA256_CHECKSUM="e3cde3ca83dc2d3212105326b8f1b565116be808394384007e7ef1c253af6caa"' "$BV_CMAKE_SH"; then
-        echo "[visit.bld] Patching bv_cmake.sh CMAKE_SHA256_CHECKSUM for our CMAKE_VERSION=3.24.4 override..."
-        sed -i 's/CMAKE_SHA256_CHECKSUM="e3cde3ca83dc2d3212105326b8f1b565116be808394384007e7ef1c253af6caa"/CMAKE_SHA256_CHECKSUM="32c9e499510eff7070d3f0adfbabe0afea2058608c5fa93e231beb49fbfa2296"/' "$BV_CMAKE_SH"
+        echo "[visit.bld] Patching bv_cmake.sh CMAKE_SHA256_CHECKSUM for our CMAKE_VERSION=3.26.6 override..."
+        sed -i 's/CMAKE_SHA256_CHECKSUM="e3cde3ca83dc2d3212105326b8f1b565116be808394384007e7ef1c253af6caa"/CMAKE_SHA256_CHECKSUM="070b9a2422e666d2c1437e2dab239a236e8a63622d0a8d0ffe9e389613d2b76a"/' "$BV_CMAKE_SH"
     else
         echo "[visit.bld] bv_cmake.sh CMAKE_SHA256_CHECKSUM already patched."
     fi

@@ -25,7 +25,7 @@ TaccVisitBuildSystem/
 │       ├── src/          rsync of sources/visit/ (contains build_visit, bv_cmake.sh, etc.)
 │       ├── visit/        copy of source that build_visit configures and builds from
 │       ├── third_party/  per-system symlinks to sources/third-party/*
-│       ├── cmake-3.24.4.tar.gz  symlink (build_visit parallel step looks here)
+│       ├── cmake-3.26.6.tar.gz  symlink (build_visit parallel step looks here)
 │       ├── install/      --prefix destination (install/bin/visit is the sentinel)
 │       └── logs/         build_visit.log
 │
@@ -108,23 +108,32 @@ SYSTEM=ls6 bash build.sh
 
 **cmake double-staging.** `build_visit`'s parallel build step (`build_libraries_parallel`)
 `cd`s to `$START_DIR` (= `build/{system}/`) before building cmake, so it looks for
-`cmake-3.24.4.tar.gz` there, not in `third_party/`.  `setup_deps.sh` symlinks the tarball
+`cmake-3.26.6.tar.gz` there, not in `third_party/`.  `setup_deps.sh` symlinks the tarball
 into `build/{system}/` to satisfy this check without duplicating the file.
 
-**cmake version pinned to 3.24.4.** VisIt 3.5.0 requires cmake ≥ 3.24.  The default
-build_visit selects (3.31.8) triggers a Threads::Threads scope-promotion error in Qt's
-cmake build; 3.24.4 (from Kitware releases, not the VisIt third-party URL) avoids it.
+**cmake version pinned — currently 3.26.6, history below.** build_visit's own
+default (3.31.8) triggers a Threads::Threads scope-promotion error configuring
+VisIt's bundled Qt. First pinned down to 3.24.4 (2026-08-15) to dodge that —
+but VisIt 3.5.0's own top-level `CMakeLists.txt` requires cmake ≥ 3.26, so
+3.24.4 failed immediately at the first `cmake ..` invocation ("CMake 3.26 or
+higher is required"), hit live 2026-08-16 on stampede3. Bumped to 3.26.6
+(2026-08-16, from Kitware releases, not the VisIt third-party URL): the
+latest 3.26.x patch release, closest to the known-working 3.24.4 while still
+meeting VisIt's own floor — best available guess that it also avoids the
+Threads::Threads bug, **unconfirmed against an actual full build** as of
+this writing.
 
-**bv_cmake.sh checksum stale for the 3.24.4 pin above.** `bv_cmake.sh`'s
-`CMAKE_SHA256_CHECKSUM` is an unconditional `export` matching only its own
-built-in default `CMAKE_VERSION` (3.31.8) — it isn't derived from
-`CMAKE_VERSION`, so overriding that to 3.24.4 (previous item) guarantees a
-checksum failure ("sha256sum failed") even though the downloaded
-`cmake-3.24.4.tar.gz` is perfectly correct. Hit live 2026-08-16 on
-stampede3. `visit.bld` patches the constant to 3.24.4's real checksum
-(`32c9e499510eff7070d3f0adfbabe0afea2058608c5fa93e231beb49fbfa2296`,
+**bv_cmake.sh checksum stale for whichever CMAKE_VERSION is pinned above.**
+`bv_cmake.sh`'s `CMAKE_SHA256_CHECKSUM` is an unconditional `export` matching
+only its own built-in default `CMAKE_VERSION` (3.31.8) — it isn't derived
+from `CMAKE_VERSION`, so any override guarantees a checksum failure
+("sha256sum failed") even though the downloaded tarball is perfectly
+correct. Hit live 2026-08-16 on stampede3 with the 3.24.4 pin. `visit.bld`
+patches the constant to match whichever version is actually pinned —
+currently 3.26.6's real checksum
+(`070b9a2422e666d2c1437e2dab239a236e8a63622d0a8d0ffe9e389613d2b76a`,
 independently verified against Kitware's own release asset — the same
-URL `fetch-third-party.sh` uses) right alongside the bootstrap-flags-typo
+URL `fetch-third-party.sh` uses) — right alongside the bootstrap-flags-typo
 patch below.
 
 **bv_cmake.sh bootstrap-flags typo.** VisIt 3.5.0's `bv_cmake.sh` has a missing `-D` in
