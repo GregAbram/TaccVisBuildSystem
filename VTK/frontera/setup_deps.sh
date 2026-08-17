@@ -70,7 +70,12 @@ if [[ ! -x "$SQLITE_BIN" ]]; then
     mkdir -p "$DEPSDIR/usr/bin" "$DEPSDIR/build"
     cd "$DEPSDIR/build"
     if [[ ! -f sqlite-amalgamation.zip ]]; then
-        curl -fsSL "https://www.sqlite.org/2025/sqlite-amalgamation-3500100.zip" -o sqlite-amalgamation.zip
+        # -4: Frontera has no working outbound IPv6 route, but www.sqlite.org
+        # (Fastly-hosted) resolves an AAAA record that curl tries first --
+        # hit live (2026-08-16): "Network is unreachable" against
+        # 2600:3c02::.../64, immediate hard failure instead of falling back
+        # to IPv4. Forcing IPv4 sidesteps it.
+        curl -4 -fsSL "https://www.sqlite.org/2025/sqlite-amalgamation-3500100.zip" -o sqlite-amalgamation.zip
     fi
     rm -rf sqlite-amalgamation-3500100
     unzip -oq sqlite-amalgamation.zip
