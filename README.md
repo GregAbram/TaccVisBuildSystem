@@ -202,6 +202,68 @@ Don't confuse it with `stage-rpm.sh` — the names are similar on purpose
 
 ---
 
+## Usage — testing a built RPM without installing it
+
+A real `rpm -i`/`yum install` needs root and writes into the site's actual
+`/opt/apps` + Lmod tree — not something to do casually just to check a
+package looks right. `rpm2cpio` + `local-modules.sh` gets you the same
+runtime environment a real install would, without touching either:
+
+**1. Extract the RPM's contents into a scratch directory**, without
+installing it — wherever you actually run this from is all
+`local-modules.sh` needs to know (`OPT_DIR=${_LM_HERE}/opt`, `_LM_HERE`
+derived from the script's own location):
+
+```bash
+mkdir -p /tmp/rpmtest && cd /tmp/rpmtest
+rpm2cpio /path/to/RPMS/<arch>/vtk-osmesa-9.5.0-1.<dist>.<arch>.rpm | cpio -idmv
+```
+
+`build-vis-rpms.sh` leaves the built RPMs in the standard rpmbuild layout,
+`$_topdir/RPMS/<arch>/`. This produces the same `opt/apps/...` tree a real
+install would put under `/opt/apps` — just rooted at `/tmp/rpmtest`
+instead.
+
+**2. Drop `local-modules.sh` into that same directory** (copy it in, or
+symlink it) and source it for the app you extracted:
+
+```bash
+cp /path/to/TaccVisBuildSystem/local-modules.sh .
+source local-modules.sh vtk-osmesa
+```
+
+Per its own header, `local-modules.sh` mimics exactly what the real Lmod
+`.lua` modulefile would do — same `PATH`/`LD_LIBRARY_PATH`/`TACC_*_DIR`
+exports — but rooted wherever it's actually sitting instead of the
+hardcoded `/opt/apps` the real modulefile uses. It still issues **real**
+`module load` calls for the compiler/MPI layer (`gcc/13.2.0`, `impi/...`,
+etc.) — those aren't faked, since they're real site modules the extracted
+tree genuinely depends on. `SYSTEM=<system>` overrides hostname
+autodetection if you're testing an RPM built for a system other than the
+one you're sitting on.
+
+**3. Run the actual binaries** — `pvpython`, `visit`, `vtkpython`, etc. —
+straight out of the extracted tree, now that its environment matches what
+a real install would give it.
+
+**This is also how you validate — or catch drift in — `local-modules.sh`
+itself.** Its own comments flag a few values as unconfirmed against a real
+extracted tree (see "Known peculiarities" below and the file's inline
+`TODO`/`STALE` markers) — e.g. VisIt's per-system install-path tag on
+ls6/Stampede3, and the MPI path tag used by the `-osmesa` variants and
+VisIt. The ls6 VisIt `impi`/`python` pairing fixed in this doc's own
+history was found exactly this way: a real `module load` attempt against
+the pairing the spec/simulator both claimed was correct, and Lmod
+rejecting it. If a `[[ -d "$_LM_DIR" ]]` warning fires, or a `module load`
+inside `local-modules.sh` fails, that's a real, actionable signal that
+either the spec's `RUNTIME_MODULES`/compiler-tag case block or
+`local-modules.sh`'s own copy of it has drifted — fix both together (see
+the Architecture section's note on `clean_rpaths()`-style duplication;
+this is the same pattern: no single shared source of truth, so a fix has
+to land in every copy by hand).
+
+---
+
 ## System descriptions
 
 | System | OS | Arch | MPI (Qt6/ParaView/VTK build) | Build compiler |

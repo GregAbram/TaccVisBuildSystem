@@ -56,7 +56,7 @@ fi
 
 echo system ${SYSTEM}
 
-OPT_DIR=${_LM_HERE}/${SYSTEM}/opt
+OPT_DIR=${_LM_HERE}/opt
 echo OPT_DIR ${OPT_DIR}
 
 # Confirmed directly from each system's own real compiler-defines.inc --
@@ -140,20 +140,25 @@ _lm_load_qt6_compiler() {
     module load "$_LM_QT6_COMPILER"
 }
 
-# TODO(2026-08-15): VisIt's own comp_fam_ver, genuinely different from
-# qt6/vtk/paraview's on ls6 and stampede3. Confirmed as of the OLD intel
-# targets (intel/19.1.1 on ls6 -> opt/apps/intel19/visit/3.5.0, intel/24.0
-# on stampede3 -> opt/apps/intel24/visit/3.5.0). NO LONGER ACCURATE:
-# ls6/stampede3's VisIt now targets intel/24.1 and intel/26.0 (see
-# Visit/{ls6,stampede3}/visit.bld) -- intel19/intel24 below are STALE,
-# need whatever the real site's own path tag is for these new intel
-# versions (unconfirmed -- likely intel24/intel26 by the same pattern,
-# but do not assume). frontera/vista are still accurate (their VisIt
-# stayed gcc-direct).
+# VisIt's own comp_fam_ver, genuinely different from qt6/vtk/paraview's on
+# ls6 and stampede3. stampede3's "intel24" tag CONFIRMED 2026-08-19 against
+# a real extracted RPM (opt/apps/intel24/impi21/visit/3.5.0 exists exactly
+# as constructed) despite VisIt's actual build compiler having moved on to
+# intel/26.0 -- the site's own comp_fam_ver tag apparently doesn't track
+# the exact Intel version number the way gcc's tags loosely do (see the
+# gcc13 vs gcc13_2 split above, which also isn't a mechanical function of
+# the module version string). Do not assume "intel24"/"intel19" will bump
+# just because the underlying intel/NN.n module does.
+#
+# ls6's "intel19" tag is still UNCONFIRMED against a real extracted tree
+# (no ls6 RPM checked yet) -- given the stampede3 result above, don't
+# assume it needs to change to "intel24" just because ls6's VisIt moved
+# from intel/19.1.1 to intel/24.1; verify against a real ls6 extraction
+# before touching it.
 case "$SYSTEM" in
     frontera)  _LM_VISIT_COMP=gcc13_2 ;;
-    ls6)       _LM_VISIT_COMP=intel19 ;;  # STALE -- see TODO above, was intel/19.1.1's tag
-    stampede3) _LM_VISIT_COMP=intel24 ;;  # STALE -- see TODO above, was intel/24.0's tag
+    ls6)       _LM_VISIT_COMP=intel19 ;;  # UNCONFIRMED -- see comment above
+    stampede3) _LM_VISIT_COMP=intel24 ;;  # CONFIRMED 2026-08-19 against a real extracted RPM
     vista)     _LM_VISIT_COMP=gcc13   ;;
 esac
 
@@ -292,10 +297,24 @@ case "$_LM_APP" in
         #
         # MPI layer added 2026-08-11 -- see the _LM_MPI_TAG comment above
         # for why this is unconfirmed against a real extracted tree yet.
-        _LM_DIR="${OPT_DIR}/apps/${_LM_VISIT_COMP}/${_LM_MPI_TAG}/visit/3.5.0"
-        [[ -d "$_LM_DIR" ]] || echo "[local-modules.sh] WARNING: $_LM_DIR does not exist"
+        #
+        # _LM_DIR is deliberately computed AFTER the recursive qt6 source
+        # below, not before -- `source "${BASH_SOURCE[0]}" qt6` runs this
+        # same script recursively in this shell, and its own end-of-script
+        # `unset _LM_APP _LM_HERE _LM_DIR` wipes out whatever this case
+        # already assigned to the shared global _LM_DIR, since it's not
+        # scoped to that inner invocation. Hit live 2026-08-19: `source
+        # local-modules.sh visit` printed "visit -> " with _LM_DIR empty,
+        # PATH left without VisIt's own bin/ at all. vtk/paraview avoid
+        # this only because they already happen to compute their own
+        # _LM_DIR after their recursive qt6 source call -- matching that
+        # order here fixes it without touching the module-load ordering
+        # above (still load()s VisIt's own RUNTIME_MODULES before sourcing
+        # qt6, for the Lmod compiler-guard reason described above).
         module load "${_LM_VISIT_RUNTIME[@]}"
         source "${BASH_SOURCE[0]}" qt6
+        _LM_DIR="${OPT_DIR}/apps/${_LM_VISIT_COMP}/${_LM_MPI_TAG}/visit/3.5.0"
+        [[ -d "$_LM_DIR" ]] || echo "[local-modules.sh] WARNING: $_LM_DIR does not exist"
         export PATH="$_LM_DIR/bin:$PATH"
         export QT_QPA_FONTDIR="/usr/share/fonts/dejavu-sans-fonts"
         # No LD_LIBRARY_PATH, deliberately -- same RPATH-backfill reasoning
