@@ -25,8 +25,10 @@ TaccVisBuildSystem/
 ├── Paraview/           ParaView build scripts
 ├── Visit/               VisIt build scripts
 ├── VTK/                standalone VTK build scripts
-└── tools/              patchelf (+ chrpath on ls6), promoted/shared by every
-                         project's prep_for_rpm.sh and by Paraview's own build
+├── tools/              patchelf (+ chrpath on ls6), promoted/shared by every
+│                        project's prep_for_rpm.sh and by Paraview's own build
+└── testing/            smoke-test apps for confirming built/installed packages
+                         actually work — see testing/qt6-vtk
 ```
 
 **Note — this repo can be cloned onto a host's own local filesystem** rather
@@ -245,6 +247,19 @@ one you're sitting on.
 **3. Run the actual binaries** — `pvpython`, `visit`, `vtkpython`, etc. —
 straight out of the extracted tree, now that its environment matches what
 a real install would give it.
+
+**To specifically confirm Qt6 and VTK actually link and run together**
+(not just that each package's own binaries launch standalone), build
+[`testing/qt6-vtk`](testing/qt6-vtk) — a small Qt6 + VTK smoke-test app (a
+tumbling cone in a `QVTKOpenGLNativeWidget`). It builds identically
+whether the environment came from a real `module load qt6 vtk` after an
+actual RPM install, or from `local-modules.sh` against an extracted tree —
+both set `QT6_DIR`/`VTK_DIR` to the same install-root value (confirmed
+directly against `qt6-tar.spec`/`vtk-tar.spec`'s own modulefile
+`setenv()` calls, which `local-modules.sh`'s `_lm_export_common()`
+mirrors), so `cmake .. -DCMAKE_PREFIX_PATH="$QT6_DIR;$VTK_DIR"` works
+either way. Confirmed working end-to-end 2026-08-19. See its own
+`README.md` for build steps.
 
 **This is also how you validate — or catch drift in — `local-modules.sh`
 itself.** Its own comments flag a few values as unconfirmed against a real
