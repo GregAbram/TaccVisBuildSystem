@@ -408,8 +408,25 @@ HOST_PATTERN="$HOST_ALIASES"
 # 3.5.0's own Host Profiles GUI editor, used to build a working parallel
 # localhost profile on Vista, then exported and diffed against the old file
 # to find what was missing (see SESSION-HANDOFF.md).
-mkdir -p $RPM_BUILD_ROOT/%{INSTALL_DIR}/.visit/hosts
-cat > $RPM_BUILD_ROOT/%{INSTALL_DIR}/.visit/hosts/host_tacc_%{tacc_system}.xml << EOF
+# NESTED under %{pkg_version}, not directly in %{INSTALL_DIR} -- confirmed
+# live 2026-08-19 (RPM-relocation test on stampede3) that VisIt's own
+# host_profile.py globs $VISITHOME/.visit/hosts/*.xml where $VISITHOME
+# resolves one level *below* %{INSTALL_DIR} (matching where `current` ->
+# %{pkg_version} points and where bin/'s own frontendlauncher-relative
+# lookup lands), not %{INSTALL_DIR} itself -- this comment block already
+# said "in <version>/.visit/hosts/" above, but the code below it was
+# actually writing straight to %{INSTALL_DIR}/.visit/hosts/, missing that
+# path component entirely. That means every real RPM install shipped
+# before this fix has its correct, spec-generated profile sitting
+# somewhere VisIt never looks, while visit.bld's own build-time profile
+# (directory=$INSTALL, the *build machine's* local build path -- see
+# Visit/{system}/visit.bld's own host-profile block) survives untouched at
+# the path that's actually consulted, silently breaking parallel engine
+# launch for any real end user. Writing here, after visit.bld's copy of
+# install/* landed in %{INSTALL_DIR} above, overwrites that stale one in
+# place rather than leaving both to coexist confusingly.
+mkdir -p $RPM_BUILD_ROOT/%{INSTALL_DIR}/%{pkg_version}/.visit/hosts
+cat > $RPM_BUILD_ROOT/%{INSTALL_DIR}/%{pkg_version}/.visit/hosts/host_tacc_%{tacc_system}.xml << EOF
 <?xml version="1.0"?>
 <Object name="MachineProfile">
     <Field name="hostNickname" type="string">"$HOST_NICKNAME"</Field>
