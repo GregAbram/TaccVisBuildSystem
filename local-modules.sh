@@ -161,14 +161,13 @@ echo _LM_VISIT_COMP ${_LM_VISIT_COMP}
 
 
 # ── VisIt's own runtime module list, real site module names, same values
-# visit-tar.spec's real modulefile load()s. impi/python companion
-# versions for ls6/stampede3 below are carried over UNVERIFIED from the
-# old intel pairing, same caveat as visit.bld/visit-tar.spec -- confirm
-# with `module spider impi`/`module spider python{,3}` before relying on
-# this.
+# visit-tar.spec's real modulefile load()s. ls6/stampede3's impi/python
+# pairings are both confirmed against real interactive checks (2026-08-15
+# stampede3, 2026-08-16 ls6 -- see Visit/{ls6,stampede3}/*.env's own
+# comments and visit-tar.spec's matching RUNTIME_MODULES case block).
 case "$SYSTEM" in
     frontera)  _LM_VISIT_RUNTIME=(gcc/13.2.0 impi/21.9.0) ;;
-    ls6)       _LM_VISIT_RUNTIME=(intel/24.1 impi/19.0.9 python3/3.9.7) ;;
+    ls6)       _LM_VISIT_RUNTIME=(intel/24.1 impi/21.12 python/3.12.11) ;;
     stampede3) _LM_VISIT_RUNTIME=(intel/26.0 impi/21.18 python/3.12.11) ;;
     vista)     _LM_VISIT_RUNTIME=(ucc/1.7.0 ucx/1.20.0 xalt/3.1 gcc/13.2.0 openmpi/5.0.5) ;;
 esac

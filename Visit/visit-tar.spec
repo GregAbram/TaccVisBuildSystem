@@ -196,16 +196,19 @@ fi
 # stampede3's impi/python pairing CONFIRMED against a real interactive
 # check (2026-08-15): impi/21.18 is the one intel/26.0 actually needs (NOT
 # impi/21.11, the old intel/24.0-era value this was first carried over
-# from -- 21.11 is a real module but not the right one here); python/
-# 3.9.18 is still correct/available under intel/26.0 unchanged.
+# from); python/3.12.11 replaces the old python/3.9.18 -- see
+# Visit/stampede3/stampede3.env's own comment.
 #
-# ls6's impi/python pairing (impi/19.0.9, python3/3.9.7) is still
-# UNVERIFIED, carried over unchanged from the old intel/19.1.1 pairing --
-# confirm with `module spider impi`/`module spider python3` while
-# intel/24.1 is loaded before relying on this.
+# ls6's impi/python pairing CONFIRMED against a real interactive check
+# (2026-08-16): the old (impi/19.0.9, python3/3.9.7) pairing, carried over
+# unchanged from the pre-2026-08-15 intel/19.1.1 build, doesn't resolve
+# under intel/24.1 (Lmod rejects the load) -- `module purge; module load
+# intel/24 impi/21.12 python; ml` confirms intel/24.1 + impi/21.12 +
+# python/3.12.11 (the newer "python" namespace, not "python3") load
+# together cleanly -- see Visit/ls6/ls6.env's own comment.
 case $TACC_SYSTEM in
   frontera)  RUNTIME_MODULES='"gcc/13.2.0", "impi/21.9.0"' ;;
-  ls6)       RUNTIME_MODULES='"intel/24.1", "impi/19.0.9", "python3/3.9.7"' ;;
+  ls6)       RUNTIME_MODULES='"intel/24.1", "impi/21.12", "python/3.12.11"' ;;
   stampede3) RUNTIME_MODULES='"intel/26.0", "impi/21.18", "python/3.12.11"' ;;
   vista)     RUNTIME_MODULES='"ucc/1.7.0", "ucx/1.20.0", "xalt/3.1", "gcc/13.2.0", "openmpi/5.0.5"' ;;
 esac
