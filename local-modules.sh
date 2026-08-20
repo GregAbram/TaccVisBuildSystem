@@ -72,6 +72,23 @@ echo system ${SYSTEM}
 OPT_DIR=${_LM_HERE}/opt
 echo OPT_DIR ${OPT_DIR}
 
+# DejaVu's RPM installs its fonts under a different directory name
+# depending on the OS family -- same fact visit-tar.spec's own modulefile
+# generation already accounts for (see its QT_FONTDIR logic): Rocky8
+# (ls6/vista) uses .../dejavu-sans-fonts, but Frontera's RHEL7-family
+# image uses the shorter .../dejavu instead (that path doesn't exist
+# there at all -- confirmed 2026-08-11 on a real Frontera node). This
+# script had the Rocky8 path hardcoded in all four QT_QPA_FONTDIR
+# exports below with no Frontera override at all until hit live
+# 2026-08-20 ("QFontDatabase: Cannot find font directory") -- same class
+# of simulator/spec drift as everything else in this file's own header
+# caveat. stampede3 is grouped with frontera elsewhere in this repo (see
+# tools/setup_deps.sh) as the same older OS family, so it likely needs
+# the short name too, but that's unverified -- only frontera has actually
+# been checked, so only it is special-cased here, matching visit-tar.spec.
+_LM_QT_FONTDIR="/usr/share/fonts/dejavu-sans-fonts"
+[[ "$SYSTEM" == "frontera" ]] && _LM_QT_FONTDIR="/usr/share/fonts/dejavu"
+
 # Confirmed directly from each system's own real compiler-defines.inc --
 # frontera/ls6 tag "gcc13_2", stampede3/vista tag "gcc13" -- despite all
 # four building against the same gcc/13.2.0 (stampede3 briefly moved to
@@ -229,7 +246,7 @@ case "$_LM_APP" in
         _lm_load_qt6_compiler
         export PATH="$_LM_DIR/bin:$PATH"
         export LD_LIBRARY_PATH="$_LM_DIR/lib:$LD_LIBRARY_PATH"
-        export QT_QPA_FONTDIR="/usr/share/fonts/dejavu-sans-fonts"
+        export QT_QPA_FONTDIR="$_LM_QT_FONTDIR"
         _lm_export_common QT6 "$_LM_DIR" lib
         echo "[local-modules.sh] qt6 -> $_LM_DIR"
         ;;
@@ -274,7 +291,7 @@ case "$_LM_APP" in
         # RUNPATH (clean_rpaths()). Qt6's LD_LIBRARY_PATH, already set by
         # the qt6 source above, is what the now-unbundled Qt6 core libs
         # need.
-        export QT_QPA_FONTDIR="/usr/share/fonts/dejavu-sans-fonts"
+        export QT_QPA_FONTDIR="$_LM_QT_FONTDIR"
         _lm_export_common PARAVIEW "$_LM_DIR" lib
         echo "[local-modules.sh] paraview -> $_LM_DIR"
         ;;
@@ -290,7 +307,7 @@ case "$_LM_APP" in
         module load "$_LM_MPI"
         _lm_load_qt6_compiler
         export PATH="$_LM_DIR/bin:$PATH"
-        export QT_QPA_FONTDIR="/usr/share/fonts/dejavu-sans-fonts"
+        export QT_QPA_FONTDIR="$_LM_QT_FONTDIR"
         _lm_export_common PARAVIEW_OSMESA "$_LM_DIR" lib
         echo "[local-modules.sh] paraview-osmesa -> $_LM_DIR"
         ;;
@@ -329,7 +346,7 @@ case "$_LM_APP" in
         _LM_DIR="${OPT_DIR}/apps/${_LM_VISIT_COMP}/${_LM_MPI_TAG}/visit/3.5.0"
         [[ -d "$_LM_DIR" ]] || echo "[local-modules.sh] WARNING: $_LM_DIR does not exist"
         export PATH="$_LM_DIR/bin:$PATH"
-        export QT_QPA_FONTDIR="/usr/share/fonts/dejavu-sans-fonts"
+        export QT_QPA_FONTDIR="$_LM_QT_FONTDIR"
         # No LD_LIBRARY_PATH, deliberately -- same RPATH-backfill reasoning
         # as paraview's, see visit-tar.spec's own modulefile comment. Qt6's
         # own LD_LIBRARY_PATH (from the qt6 source above) covers the

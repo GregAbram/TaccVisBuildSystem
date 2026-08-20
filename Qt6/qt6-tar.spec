@@ -278,6 +278,21 @@ case $TACC_SYSTEM in
   vista)     QT6_COMPILER="gcc/13.2.0"; QT6_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
 esac
 
+# DejaVu's RPM installs its fonts under a different directory name
+# depending on the OS family -- Rocky8 (ls6/vista) uses
+# .../dejavu-sans-fonts, but Frontera's RHEL7-family image uses the
+# shorter .../dejavu instead (that path doesn't exist there at all --
+# confirmed 2026-08-11 on a real Frontera node). This was hardcoded to
+# the Rocky8 path below with no Frontera override at all until hit live
+# 2026-08-20 -- unlike Visit/visit-tar.spec's and Paraview/paraview6*
+# -tar.spec's own copies of this exact fix, which already had it. Matters
+# beyond qt6 itself: visit/paraview's own setenv() of this runs after
+# their load("qt6") and overrides qt6's value when loaded through them,
+# but anyone loading the qt6 module standalone on Frontera got the wrong
+# value with nothing to correct it.
+QT_FONTDIR="/usr/share/fonts/dejavu-sans-fonts"
+[ "$TACC_SYSTEM" = "frontera" ] && QT_FONTDIR="/usr/share/fonts/dejavu"
+
 cat > $RPM_BUILD_ROOT/%{MODULE_DIR}/%{MODULE_FILENAME} << EOF
 
 local help_msg=[[
@@ -339,7 +354,7 @@ prepend_path(    "LD_LIBRARY_PATH",     pathJoin(pkg_dir, "lib"))
 -- module). Same value this system's own Qt6/stampede3/stampede3.env
 -- exports. Set here so every qt6-loading consumer (VTK's GUI variant)
 -- inherits it transitively instead of each duplicating it.
-setenv(          "QT_QPA_FONTDIR",       "/usr/share/fonts/dejavu-sans-fonts")
+setenv(          "QT_QPA_FONTDIR",       "$QT_FONTDIR")
 prepend_path(    "MODULEPATH",         "%{MODULE_PREFIX}/%{pkg_base_name}%{pkg_version}/modulefiles")
 
 setenv( "%{MODULE_VAR}_DIR",            pkg_dir)
