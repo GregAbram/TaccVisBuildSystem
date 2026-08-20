@@ -297,6 +297,24 @@ rm -f "$LIBDIR"/libQt6*.so*
 echo "  un-bundling ICU (now Requires: libicu, not physically copied)"
 rm -f "$LIBDIR"/libicu{i18n,uc,data}.so*
 
+# xcb-util/xkbcommon-x11 family -- same bug, same fix, and visit-tar.spec
+# already declares Requires: for the xcb-util-* packages + libxkbcommon-x11
+# (this was the ORIGINAL fix this whole family was supposed to get, per its
+# own comment there -- "prep_for_rpm.sh no longer copies these in" -- but
+# that was never actually true; only libQt6*.so* was ever stripped here).
+# Confirmed live 2026-08-19 on ls6: the full bundled set (base libxcb +
+# every xcb-* extension lib + the xcb-util-*/libxkbcommon(-x11) family) all
+# come from real, already-installed system packages there except
+# xcb-util-cursor specifically (genuinely EPEL-only, not on Rocky 8's own
+# repos -- covered by the existing Requires: xcb-util-cursor once that
+# package is actually installed on the target system, not by bundling a
+# private copy that hits the same corruption bug as everything else here).
+echo "  un-bundling xcb-util/xkbcommon-x11 (now Requires:, not physically copied)"
+rm -f "$LIBDIR"/libxcb.so*
+rm -f "$LIBDIR"/libxcb-{xinerama,xkb,xselinux,randr,render,screensaver,xfixes,shape,glx,present,xtest,dri3,shm,xvmc,damage,xv,dpms,sync,xf86dri,res,composite,dri2,xinput,record}.so*
+rm -f "$LIBDIR"/libxcb-{util,image,keysyms,render-util,icccm,ewmh,cursor}.so*
+rm -f "$LIBDIR"/libxkbcommon.so* "$LIBDIR"/libxkbcommon-x11.so*
+
 echo "  stripping vestigial /work RPATH entries + backfilling \$ORIGIN..."
 clean_rpaths "$STAGE/$VERSION_DIR/linux-x86_64" || {
     echo "[prep_for_rpm] ERROR: aborting -- not packaging a tarball with known-corrupted files in it."

@@ -120,12 +120,21 @@ Group: System Environment/Base
 # Paraview/paraview6-tar.spec: switched from bundling (rpm2cpio-extracted,
 # zero-RPATH copies -- the actual trigger for a whole session's worth of
 # patchelf alignment-corruption debugging on ls6) to Requires: on the
-# target system's own packages. prep_for_rpm.sh no longer copies these in.
+# target system's own packages. This comment claimed "prep_for_rpm.sh no
+# longer copies these in" for a long time before that was actually true --
+# only libQt6*.so* was ever stripped there; the full xcb/xkbcommon family
+# (base libxcb + every xcb-* extension lib it bundles, plain xcb-util, and
+# plain libxkbcommon) rode along uncorrected and kept hitting the same
+# corruption bug. Actually fixed 2026-08-19, plus the two Requires: below
+# that were missing even for what WAS already declared as system-provided.
 Requires: xcb-util-cursor
 Requires: xcb-util-image
 Requires: xcb-util-keysyms
 Requires: xcb-util-renderutil
 Requires: xcb-util-wm
+Requires: xcb-util
+Requires: libxcb
+Requires: libxkbcommon
 Requires: libxkbcommon-x11
 # ICU (libicui18n/libicuuc/libicudata) -- identical bug, identical fix.
 # Confirmed live 2026-08-19 on ls6: the bundled copies hit the same
