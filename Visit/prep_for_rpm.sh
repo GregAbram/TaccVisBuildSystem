@@ -106,13 +106,23 @@ is_misaligned() {
 }
 
 set_rpath_verified() {
-    local f="$1" rp="$2" fname pristine cand
+    local f="$1" rp="$2" errfile="$3" fname pristine cand
     patchelf --set-rpath "$rp" "$f" 2>/dev/null || {
         echo "    WARNING: could not set rpath on $f"
         return 0
     }
 
-    command -v eu-elflint >/dev/null 2>&1 || return 0
+    command -v eu-elflint >/dev/null 2>&1 || {
+        # Can't verify at all -- this used to silently proceed, meaning a
+        # missing eu-elflint (or, as found live 2026-08-19, a missing
+        # /usr/bin/patchelf further down this same function) let a
+        # corrupted file ship in the tarball with nothing worse than an
+        # easy-to-miss log line. Treat "can't verify" as itself a failure
+        # now -- see the errfile check in clean_rpaths().
+        echo "    ERROR: eu-elflint not found -- cannot verify $f, treating as broken"
+        echo "$f" >>"$errfile"
+        return 0
+    }
     is_misaligned "$f" || return 0
 
     echo "    WARNING: promoted patchelf corrupted ELF alignment on ${f#$dir/} -- retrying with system patchelf"
@@ -124,30 +134,43 @@ set_rpath_verified() {
 
     if [[ -z "$pristine" ]]; then
         echo "    ERROR: could not find a pristine source copy of $f to retry -- left possibly broken"
+        echo "$f" >>"$errfile"
         return 0
     fi
     if [[ ! -x /usr/bin/patchelf ]]; then
         echo "    ERROR: /usr/bin/patchelf not found -- left possibly broken"
+        echo "$f" >>"$errfile"
         return 0
     fi
 
     cp -a "$pristine" "$f"
     /usr/bin/patchelf --set-rpath "$rp" "$f" 2>/dev/null || {
         echo "    ERROR: system patchelf failed to set rpath on $f -- left possibly broken"
+        echo "$f" >>"$errfile"
         return 0
     }
     if is_misaligned "$f"; then
         echo "    ERROR: system patchelf also corrupted $f -- left possibly broken"
+        echo "$f" >>"$errfile"
     else
         echo "    fixed via system patchelf (/usr/bin/patchelf): ${f#$dir/}"
     fi
 }
 
 clean_rpaths() {
-    local dir="$1" f rp newrp kept reldir depth up i bundle_sonames needs_bundle needed
+    local dir="$1" f rp newrp kept reldir depth up i bundle_sonames needs_bundle needed errfile
     # All sonames actually present in the bundle -- used below to skip the
     # $ORIGIN backfill on files that have no same-bundle dependency at all.
     bundle_sonames=$(find "$dir" -name '*.so*' -printf '%f\n' 2>/dev/null | sort -u)
+
+    # File-based, not a shell variable: the find|while loop below runs in a
+    # subshell (piped), so any plain variable set_rpath_verified assigned
+    # inside it would vanish once the loop exits -- writes to a file don't
+    # have that problem. This is what actually lets a corruption
+    # set_rpath_verified couldn't repair (e.g. no /usr/bin/patchelf, hit
+    # live 2026-08-19 on ls6) turn into a real build failure below instead
+    # of a log line nobody notices.
+    errfile="$(mktemp)"
 
     find "$dir" -type f \( -perm -u+x -o -name '*.so*' \) 2>/dev/null | while read -r f; do
         rp=$(patchelf --print-rpath "$f" 2>/dev/null) || continue
@@ -155,7 +178,7 @@ clean_rpaths() {
         if [[ "$rp" == *"/work"* ]]; then
             rp=$(echo "$rp" | tr ':' '\n' | { grep -v '^/work' || true; } | paste -sd: -)
             echo "    stripped /work entry: ${f#$dir/}"
-            set_rpath_verified "$f" "$rp"
+            set_rpath_verified "$f" "$rp" "$errfile"
         fi
 
         if [[ "$rp" != *'$ORIGIN'* ]]; then
@@ -191,10 +214,18 @@ clean_rpaths() {
                 newrp="\$ORIGIN:\$ORIGIN/${up}lib"
                 [[ -n "$kept" ]] && newrp="$newrp:$kept"
                 echo "    backfilled \$ORIGIN (had no \$ORIGIN entry): ${f#$dir/}"
-                set_rpath_verified "$f" "$newrp"
+                set_rpath_verified "$f" "$newrp" "$errfile"
             fi
         fi
     done
+
+    if [[ -s "$errfile" ]]; then
+        echo "[prep_for_rpm] ERROR: clean_rpaths left $(wc -l <"$errfile") file(s) possibly broken (RPATH set but corrupted, unrepairable):"
+        sed 's/^/    /' "$errfile"
+        rm -f "$errfile"
+        return 1
+    fi
+    rm -f "$errfile"
 }
 
 SRCDIR="$B/install"
@@ -250,7 +281,14 @@ echo "  un-bundling Qt6 core libs (now load(\"qt6\") + Requires:, not physically
 rm -f "$LIBDIR"/libQt6*.so*
 
 echo "  stripping vestigial /work RPATH entries + backfilling \$ORIGIN..."
-clean_rpaths "$STAGE/$VERSION_DIR/linux-x86_64"
+clean_rpaths "$STAGE/$VERSION_DIR/linux-x86_64" || {
+    echo "[prep_for_rpm] ERROR: aborting -- not packaging a tarball with known-corrupted files in it."
+    echo "                See the file list above; each one needs eu-elflint + a working"
+    echo "                /usr/bin/patchelf available in this environment for the repair"
+    echo "                path in set_rpath_verified() to actually fix it."
+    rm -rf "$STAGE"
+    exit 1
+}
 
 OUT="$OUTDIR/visit-install-${SYSTEM}.tar.gz"
 echo "  tarring -> $OUT"
