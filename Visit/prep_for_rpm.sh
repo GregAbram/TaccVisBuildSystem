@@ -280,6 +280,23 @@ LIBDIR="$STAGE/$VERSION_DIR/linux-x86_64/lib"
 echo "  un-bundling Qt6 core libs (now load(\"qt6\") + Requires:, not physically copied)"
 rm -f "$LIBDIR"/libQt6*.so*
 
+# ICU (libicui18n/libicuuc/libicudata) -- same class of bug as the Qt6 core
+# libs above and the xcb-util/xkbcommon-x11 family (see visit-tar.spec's own
+# Requires: comment): these arrive as raw, zero-RPATH files from wherever
+# Qt/VisIt's own build pulled ICU from, and $ORIGIN-backfilling them is
+# exactly the patchelf alignment-corruption trigger -- confirmed live
+# 2026-08-19 on ls6 (libicui18n.so.60.3/libicuuc.so.60.3 both corrupted,
+# and unrepairable in that specific build environment because it had no
+# working /usr/bin/patchelf -- see set_rpath_verified()'s own errfile
+# handling above, added the same day). ls6 confirmed to have real `libicu`
+# +`libicu-devel` RPMs installed (providing these exact libraries) --
+# same "don't bundle what the system already provides" fix as Qt6/xcb,
+# rather than depending on every build environment having a working system
+# patchelf just to backfill an RPATH these files don't need to carry at
+# all. See visit-tar.spec's Requires: for the matching declaration.
+echo "  un-bundling ICU (now Requires: libicu, not physically copied)"
+rm -f "$LIBDIR"/libicu{i18n,uc,data}.so*
+
 echo "  stripping vestigial /work RPATH entries + backfilling \$ORIGIN..."
 clean_rpaths "$STAGE/$VERSION_DIR/linux-x86_64" || {
     echo "[prep_for_rpm] ERROR: aborting -- not packaging a tarball with known-corrupted files in it."

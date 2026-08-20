@@ -127,6 +127,19 @@ Requires: xcb-util-keysyms
 Requires: xcb-util-renderutil
 Requires: xcb-util-wm
 Requires: libxkbcommon-x11
+# ICU (libicui18n/libicuuc/libicudata) -- identical bug, identical fix.
+# Confirmed live 2026-08-19 on ls6: the bundled copies hit the same
+# patchelf $ORIGIN-backfill alignment corruption as the xcb family above,
+# and ls6 already has real `libicu`/`libicu-devel` RPMs installed
+# providing these exact libraries -- prep_for_rpm.sh now strips the
+# bundled copies to match. Pinned to the exact installed version rather
+# than a range: this spec targets ls6 specifically, not general
+# portability across systems/versions (confirmed via `rpm -qf
+# /usr/lib64/libicui18n.so.60` -> libicu-60.3-2.el8_1.x86_64), and ICU
+# deliberately breaks ABI across versions (its SONAME embeds the version
+# for exactly that reason), so an unversioned Requires: would silently
+# accept a future libicu upgrade with a different, incompatible SONAME.
+Requires: libicu = 60.3-2.el8_1
 %description package
 VisIt 3.5.0 visualization software, built via build_visit against the
 promoted Qt6 (TaccVisBuildSystem/Qt6/). Depends on the qt6 module
