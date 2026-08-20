@@ -26,6 +26,19 @@
 # each modulefile makes (gcc/13.2.0, impi/..., etc.) -- those are real site
 # modules, so this script issues real `module load` calls for them, same as
 # the Lmod modulefile would.
+#
+# Caveat: this is additive, not swap-aware -- unlike a real `module load`
+# followed by `module unload`/`module swap`, sourcing this for one app does
+# NOT clean up whatever a *previous* `source local-modules.sh <other-app>`
+# in the same shell already left on PATH/LD_LIBRARY_PATH. Source it once
+# per app in a fresh shell rather than stacking multiple apps' sources in
+# the same one -- otherwise a stale LD_LIBRARY_PATH entry from an earlier
+# app can silently shadow the one you actually meant to test. Hit live
+# 2026-08-20: a vtk-osmesa smoke test picked up a GUI-variant VTK's
+# libvtkRenderingOpenGL2.so (X11-linked) instead of its own (confirmed
+# X-free via CMakeCache.txt + readelf) purely because the same shell had
+# already sourced this for other apps earlier in the session -- a fresh
+# shell resolved it immediately, no actual bug in the build or packaging.
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     echo "[local-modules.sh] ERROR: this must be sourced, not executed — run 'source local-modules.sh <app>'"
