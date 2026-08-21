@@ -24,13 +24,32 @@ that shipped silently, host profiles pointing at the wrong path, etc.).
 |---|---|---|---|---|
 | ParaView | ⬜ | ⬜ | ✅ | ⬜ |
 | ParaView-OSMesa | ⬜ | ⬜ | ✅ | ⬜ |
-| VisIt | ⬜ | ⚠️ | ⬜ | ⬜ |
-| VTK | ⬜ | ⬜ | ⬜ | ⬜ |
-| VTK-OSMesa | ⬜ | ⬜ | ⬜ | ⬜ |
+| VisIt | ⬜ | ⚠️ | ✅ | ⬜ |
+| VTK | ⬜ | ⬜ | ✅ | ⬜ |
+| VTK-OSMesa | ⬜ | ⬜ | ✅ | ⬜ |
 
 ## Notes
 
-**Stampede3 / ParaView, ParaView-OSMesa** — verified 2026-08-20.
+**General — VisIt's serial/parallel choice dialog appearing correctly
+does NOT confirm the host profile's `directory` field is patched.**
+Confirmed live 2026-08-21: got the dialog offering both serial and
+parallel (meaning the `LaunchProfile` objects parsed fine), but *both*
+choices failed with "couldn't launch the engine" — root cause was still
+the same unpatched `directory` field (pointing at the real
+`%{INSTALL_DIR}` production path instead of the actual test-extraction
+directory) as the earlier "Unable to launch program /opt/apps/..." bug.
+The dialog reflects the `LaunchProfile` objects' own fields
+(`profileName`/`parallel`/`launchMethod`), which parse independently of
+whether `directory` is correct — that field only matters once VisIt
+actually tries to exec a binary there. So: dialog showing both options
+correctly is *not* sufficient evidence the profile is fully patched for
+this extraction — always re-check `directory` directly
+(`grep 'name="directory"' .../.visit/hosts/host_tacc_<system>.xml`)
+before assuming an engine-launch failure is something new.
+
+**Stampede3 — all five verified, column complete as of 2026-08-21.**
+ParaView/ParaView-OSMesa verified 2026-08-20; VTK/VTK-OSMesa and VisIt
+(both serial and parallel engine launch correctly) verified 2026-08-21.
 
 **ls6 / VisIt** — GUI launches, engine launches, but `engine_ser` runs
 even though the host profile's `activeProfile` is set to `parallel`
@@ -40,10 +59,15 @@ host-profile file content, stale `~/.visit`, stale `~/.config` Qt
 settings, stale shell/module state, hostname-pattern mismatch, missing
 `ibrun`/`impi`. Root cause not yet found — open investigation, not a
 "works with caveats" situation, more accurate as "broken in a way not
-yet understood." Also worth doing the same `ps aux | grep engine` check
-on whichever system verifies fully next, to determine whether this is
-ls6-specific or affects every system (only ever directly checked on
-ls6 so far).
+yet understood." **Confirmed 2026-08-21 this is ls6-specific, not a
+general VisIt/schema/spec bug**: Stampede3's VisIt launches both serial
+*and* parallel correctly, same spec, same schema — so whatever's wrong
+is something particular to ls6's environment/setup, not something wrong
+with the host-profile-generation logic itself. Narrows the search
+considerably if this gets picked back up (impi/ibrun version
+differences between ls6 and Stampede3 seem like the most likely place
+to start, given that's the main thing that differs between a working
+and a broken system here).
 
 **ls6 / VisIt** — also needed, before the above became testable at all:
 - Full xcb-util/xkbcommon-x11/ICU family un-bundled from
