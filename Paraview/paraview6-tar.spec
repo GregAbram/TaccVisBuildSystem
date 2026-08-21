@@ -231,6 +231,25 @@ esac
 QT_FONTDIR="/usr/share/fonts/dejavu-sans-fonts"
 [ "$TACC_SYSTEM" = "frontera" ] && QT_FONTDIR="/usr/share/fonts/dejavu"
 
+# pv-swr wrapper needed on Frontera only -- see Paraview/frontera/
+# paraview/pv.bld's own pv-swr wrapper for the full story: Frontera's
+# nodes have no real 3D GPU, and the site's `swr` module's own
+# GALLIUM_DRIVER=swr mechanism doesn't work on this node's glvnd-based
+# Mesa stack, but LD_PRELOAD-ing OpenSWR's own libGL.so.1 does (confirmed
+# live 2026-08-20). pvserver hits the identical GLX issue paraview/
+# pvpython/pvbatch do, despite launching here via the paraview-osmesa
+# module -- confirmed live against a real Frontera parallel-engine
+# launch. Referenced via $(dirname "$0") rather than a bare PATH lookup:
+# this script unloads the paraview (GUI) module -- the one pv-swr
+# actually lives in, since pv.bld only builds it there -- before loading
+# paraview-osmesa, so a bare `pv-swr` wouldn't resolve via PATH at that
+# point. Both scripts land as siblings in the same bin/ once packaged
+# (pv-swr from the build itself, this script from %install here), so
+# resolving relative to this script's own location works regardless of
+# which module is actually loaded when it runs.
+PVSERVER_CMD="pvserver"
+[ "$TACC_SYSTEM" = "frontera" ] && PVSERVER_CMD='$(dirname "$0")/pv-swr pvserver'
+
 cat > $RPM_BUILD_ROOT/%{INSTALL_DIR}/bin/pv-parallel-startup << EOF
 #! /bin/bash
 # Confirmed 2026-07-28 against a real launch on Stampede3: paraview-osmesa's
@@ -242,7 +261,7 @@ cat > $RPM_BUILD_ROOT/%{INSTALL_DIR}/bin/pv-parallel-startup << EOF
 module unload paraview > /dev/null 2>&1
 module load $MPI_MODULE > /dev/null 2>&1
 module load paraview-osmesa > /dev/null 2>&1
-ibrun pvserver > /dev/null 2>&1
+ibrun $PVSERVER_CMD > /dev/null 2>&1
 EOF
 chmod a+rx  $RPM_BUILD_ROOT/%{INSTALL_DIR}/bin/pv-parallel-startup
 
