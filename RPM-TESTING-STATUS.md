@@ -22,11 +22,11 @@ that shipped silently, host profiles pointing at the wrong path, etc.).
 
 | App | Frontera | ls6 | Stampede3 | Vista |
 |---|---|---|---|---|
-| ParaView | ⬜ | ⬜ | ✅ | ⬜ |
-| ParaView-OSMesa | ⬜ | ⬜ | ✅ | ⬜ |
-| VisIt | ⬜ | ⚠️ | ✅ | ⬜ |
-| VTK | ⬜ | ⬜ | ✅ | ⬜ |
-| VTK-OSMesa | ⬜ | ⬜ | ✅ | ⬜ |
+| ParaView | ⬜ | ✅ | ✅ | ⬜ |
+| ParaView-OSMesa | ⬜ | ✅ | ✅ | ⬜ |
+| VisIt | ⬜ | ✅ | ✅ | ⬜ |
+| VTK | ⬜ | ✅ | ✅ | ⬜ |
+| VTK-OSMesa | ⬜ | ✅ | ✅ | ⬜ |
 
 ## Notes
 
@@ -47,27 +47,38 @@ this extraction — always re-check `directory` directly
 (`grep 'name="directory"' .../.visit/hosts/host_tacc_<system>.xml`)
 before assuming an engine-launch failure is something new.
 
+**ls6 — all five verified, column complete as of 2026-08-21.**
+ParaView/ParaView-OSMesa and VisIt verified earlier the same day; VTK
+(`testing/qt6-vtk`) and VTK-OSMesa (`testing/vtk-osmesa`) verified last,
+after re-running `prep_for_rpm.sh`/`copyout.sh`/`build-vis-rpms.sh` to
+pick up a stale `vtk-osmesa` tarball. The initial VTK-OSMesa CMake
+configure failure ("can't find VTKConfig.cmake") turned out to be a
+stale `CMakeCache.txt`/shell-environment leftover from an earlier failed
+attempt, not a packaging bug — `vtk-config.cmake` was confirmed present
+at the expected path (`$VTK_OSMESA_DIR/lib64/cmake/vtk-9.5/`) the whole
+time; a clean `build/` dir resolved it.
+
 **Stampede3 — all five verified, column complete as of 2026-08-21.**
 ParaView/ParaView-OSMesa verified 2026-08-20; VTK/VTK-OSMesa and VisIt
 (both serial and parallel engine launch correctly) verified 2026-08-21.
 
-**ls6 / VisIt** — GUI launches, engine launches, but `engine_ser` runs
-even though the host profile's `activeProfile` is set to `parallel`
-(`launchMethod="ibrun"`). Confirmed via `ps aux` that `engine_par` is
-genuinely not what starts, not just a UI-display issue — ruled out: bad
-host-profile file content, stale `~/.visit`, stale `~/.config` Qt
+**ls6 / VisIt — `engine_ser`-instead-of-`engine_par` issue: RESOLVED,
+root cause never conclusively identified.** Originally: GUI and engine
+both launched, but `engine_ser` ran even though the host profile's
+`activeProfile` was set to `parallel` (`launchMethod="ibrun"`) —
+confirmed via `ps aux` this was real, not a UI-display issue; ruled out
+bad host-profile content, stale `~/.visit`, stale `~/.config` Qt
 settings, stale shell/module state, hostname-pattern mismatch, missing
-`ibrun`/`impi`. Root cause not yet found — open investigation, not a
-"works with caveats" situation, more accurate as "broken in a way not
-yet understood." **Confirmed 2026-08-21 this is ls6-specific, not a
-general VisIt/schema/spec bug**: Stampede3's VisIt launches both serial
-*and* parallel correctly, same spec, same schema — so whatever's wrong
-is something particular to ls6's environment/setup, not something wrong
-with the host-profile-generation logic itself. Narrows the search
-considerably if this gets picked back up (impi/ibrun version
-differences between ls6 and Stampede3 seem like the most likely place
-to start, given that's the main thing that differs between a working
-and a broken system here).
+`ibrun`/`impi`. Confirmed ls6-specific (not a general spec/schema bug)
+by Stampede3 working correctly on the identical spec. Confirmed 2026-08-21
+that both serial *and* parallel now launch correctly on ls6 too — but
+between then and now, several other things also changed (full rebuild
+of the RPM from current code, fresh extraction, `~/.visit`/`~/.config`
+already cleared) — so it's not clear *which* of those actually fixed
+it, or whether it was ever really ls6-specific at all rather than just
+an artifact of testing a stale/partial extraction the whole time. Not
+worth chasing further now that it's confirmed working, but worth
+knowing this was never definitively root-caused if it recurs.
 
 **ls6 / VisIt** — also needed, before the above became testable at all:
 - Full xcb-util/xkbcommon-x11/ICU family un-bundled from
