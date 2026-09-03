@@ -118,20 +118,37 @@ build_vtk() {
     (cd "$HERE/VTK" && bash build.sh all "${CLEAN_FLAG[@]+"${CLEAN_FLAG[@]}"}")
 }
 
+build_mesagl() {
+    if [[ ! -f "$HERE/MesaGL/build.sh" ]]; then
+        echo "[build.sh] ERROR: MesaGL/build.sh not found"
+        return 1
+    fi
+    echo "[build.sh] === MesaGL ($SYSTEM) ==="
+    (cd "$HERE/MesaGL" && bash build.sh "${CLEAN_FLAG[@]+"${CLEAN_FLAG[@]}"}")
+}
+
 RC=0
 case "$APP" in
     qt6)      build_qt6      || RC=1 ;;
     paraview) build_paraview || RC=1 ;;
     visit)    build_visit    || RC=1 ;;
     vtk)      build_vtk      || RC=1 ;;
+    mesagl)   build_mesagl   || RC=1 ;;
     all)
         build_qt6;      [[ $? -ne 0 ]] && RC=1
         build_paraview; [[ $? -ne 0 ]] && RC=1
         build_visit;    [[ $? -ne 0 ]] && RC=1
         build_vtk;      [[ $? -ne 0 ]] && RC=1
+        # MesaGL is Frontera-only (see MesaGL/build.sh's own header) --
+        # only run it here on Frontera, so `build.sh all` on any other
+        # system doesn't fail on a package that deliberately doesn't apply
+        # there.
+        if [[ "$SYSTEM" == "frontera" ]]; then
+            build_mesagl; [[ $? -ne 0 ]] && RC=1
+        fi
         ;;
     *)
-        echo "Usage: $0 [qt6|paraview|visit|vtk|all]"
+        echo "Usage: $0 [qt6|paraview|visit|vtk|mesagl|all]"
         exit 1
         ;;
 esac

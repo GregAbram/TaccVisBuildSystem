@@ -18,7 +18,7 @@
 # package.sh (Part 2) — it consumes exactly what this script staged.
 #
 # Usage:
-#   bash stage-rpm.sh [qt6|paraview|vtk|visit|all]
+#   bash stage-rpm.sh [qt6|paraview|vtk|visit|mesagl|all]
 #   SYSTEM=ls6 bash stage-rpm.sh vtk        # override system detection
 set -uo pipefail
 
@@ -93,20 +93,31 @@ stage_visit() {
     stage_one Visit "" visit-install visit-tar.spec
 }
 
+stage_mesagl() {
+    echo "[stage-rpm.sh] === MesaGL ($SYSTEM) ==="
+    stage_one MesaGL "" mesagl mesagl-tar.spec
+}
+
 RC=0
 case "$APP" in
     qt6)      stage_qt6      || RC=1 ;;
     paraview) stage_paraview || RC=1 ;;
     vtk)      stage_vtk      || RC=1 ;;
     visit)    stage_visit    || RC=1 ;;
+    mesagl)   stage_mesagl   || RC=1 ;;
     all)
         stage_qt6;      [[ $? -ne 0 ]] && RC=1
         stage_paraview; [[ $? -ne 0 ]] && RC=1
         stage_vtk;      [[ $? -ne 0 ]] && RC=1
         stage_visit;    [[ $? -ne 0 ]] && RC=1
+        # MesaGL is Frontera-only -- only stage it there, same reasoning as
+        # top-level build.sh's "all" path.
+        if [[ "$SYSTEM" == "frontera" ]]; then
+            stage_mesagl; [[ $? -ne 0 ]] && RC=1
+        fi
         ;;
     *)
-        echo "Usage: $0 [qt6|paraview|vtk|visit|all]"
+        echo "Usage: $0 [qt6|paraview|vtk|visit|mesagl|all]"
         exit 1
         ;;
 esac

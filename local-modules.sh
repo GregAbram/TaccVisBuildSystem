@@ -15,6 +15,7 @@
 #   source local-modules.sh paraview
 #   source local-modules.sh paraview-osmesa
 #   source local-modules.sh visit
+#   source local-modules.sh mesagl          # Frontera only
 #
 #   SYSTEM=ls6 source local-modules.sh qt6  # override hostname detection
 #   _LM_HERE=/some/other/dir source local-modules.sh qt6   # override root
@@ -355,9 +356,32 @@ case "$_LM_APP" in
         echo "[local-modules.sh] visit -> $_LM_DIR"
         ;;
 
+    mesagl)
+        # Frontera-only (no other system needs a private GLX+swr Mesa) --
+        # top-level, compiler-non-specific install path, same reasoning and
+        # same layout convention as qt6's own case above (mesagl-tar.spec
+        # deliberately doesn't %include compiler-defines.inc either).
+        _LM_DIR="${OPT_DIR}/apps/mesagl/26.2.1"
+        [[ -d "$_LM_DIR" ]] || echo "[local-modules.sh] WARNING: $_LM_DIR does not exist"
+        # Same compiler (gcc/13.2.0), same guard reasoning as qt6's own —
+        # reusing the helper directly rather than duplicating the isloaded()
+        # check.
+        _lm_load_qt6_compiler
+        export PATH="$_LM_DIR/bin:$PATH"
+        # No LD_LIBRARY_PATH, deliberately -- same reasoning as
+        # mesagl-tar.spec's modulefile comment: swr-preload is an explicit,
+        # opt-in, process-scoped LD_PRELOAD wrapper, not something that
+        # should apply to every process in the shell just because this
+        # module is loaded. Mesa's own .so files find each other via
+        # $ORIGIN-relative RPATH (prep_for_rpm.sh's clean_rpaths backfill).
+        _lm_export_common MESAGL "$_LM_DIR" mesa/26.2.1/lib
+        echo "[local-modules.sh] mesagl -> $_LM_DIR"
+        echo "[local-modules.sh]   try: swr-preload <some GLX binary>"
+        ;;
+
     *)
         echo "[local-modules.sh] Usage: source local-modules.sh <app>"
-        echo "                   <app> one of: qt6 | vtk | vtk-osmesa | paraview | paraview-osmesa | visit"
+        echo "                   <app> one of: qt6 | vtk | vtk-osmesa | paraview | paraview-osmesa | visit | mesagl"
         unset _LM_APP _LM_HERE
         return 1 2>/dev/null || exit 1
         ;;

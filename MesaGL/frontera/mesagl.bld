@@ -1,0 +1,207 @@
+#!/bin/bash
+# mesagl.bld — private Mesa 26.2.1 (GLX + llvmpipe + OSMesa) + LLVM 22.1.8
+# for Frontera.
+#
+# Why this exists: Frontera has no real 3D GPU (Matrox G200eW3, 2D console
+# only). GLX-linked VTK/ParaView binaries fall back to the base-OS software
+# Mesa, which is capped below the OpenGL 3.2 core / GLSL 150 context VTK's
+# OpenGL2 backend needs ("GLSL 1.50 is not supported"). TACC's own site
+# `swr` module (/opt/apps/swr/) doesn't fix this reliably (its launcher
+# only sets GALLIUM_DRIVER=swr, which this node's glvnd-based Mesa stack
+# doesn't honor -- falls through to the same broken DRI/swrast path).
+#
+# NOT following VisIt's own private-Mesa recipe (build_visit --mesagl,
+# Mesa 17.3.9 + LLVM 6.0.1 + OpenSWR, 8 source patches) -- decided against
+# it 2026-09-03: ls6/stampede3/vista don't run any private Mesa/swr
+# workaround at all, since their system Mesa (Rocky 8/9-era) already
+# clears GLSL 1.50 on its own. Frontera's actual problem is just an
+# ancient RHEL7-era system Mesa, not a missing OpenSWR specifically -- so
+# this builds a current, latest-stable Mesa (llvmpipe, Mesa's standard
+# LLVM-JIT'd software rasterizer, same role OpenSWR played, no separate
+# exotic driver) instead, matching what the other three systems already
+# get for free from their own OS. Meson-based (not autotools -- current
+# Mesa dropped the old build system entirely), no patches needed (unlike
+# 17.3.9, a current Mesa release builds cleanly against a current
+# toolchain by design).
+#
+# Usage: bash mesagl.bld 2>&1 | tee bld.out
+
+module purge
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SYSTEM=frontera
+TREE="$(cd "$HERE/.." && pwd)"          # MesaGL/
+SOURCES="$TREE/sources"
+BUILD="$TREE/build/$SYSTEM"
+INSTALLDIR="$BUILD/mesagl-install"
+
+source "$HERE/frontera.env"
+[[ "${BASH_SOURCE[0]}" == "${0}" ]] && set -euo pipefail
+
+LLVM_VERSION="22.1.8"
+MESA_VERSION="26.2.1"
+
+LLVM_SRC_DIR="$SOURCES/llvm-project-${LLVM_VERSION}.src"
+MESA_SRC_DIR="$SOURCES/mesa-${MESA_VERSION}"
+
+[[ -f "$SOURCES/llvm-project-${LLVM_VERSION}.src.tar.xz" ]] || {
+    echo "[mesagl.bld] ERROR: sources not found — run setup_deps.sh first"
+    exit 1
+}
+
+command -v meson >/dev/null 2>&1 || {
+    echo "[mesagl.bld] ERROR: meson not found -- Mesa 26.x is meson-only."
+    echo "              module load a meson-providing module, or pip install"
+    echo "              meson+ninja into a venv on PATH, then re-run."
+    exit 1
+}
+
+mkdir -p "$BUILD"
+
+# ════════════════════════════════════════════════════════════════════════
+# Stage 1 — LLVM 22.1.8 (llvm-project monorepo -- llvm/ and clang/ both in
+# the one tarball, unlike the old separate-tarball 6.0.1-era layout). Same
+# overall CMake shape as the old recipe (static libs + one combined
+# libLLVM dylib, X86 only, docs/examples/tests/utils off, minimal clang
+# tool set -- just need libclang for Mesa's own llvm-config-based
+# detection), just pointed at the monorepo's llvm/ subdirectory.
+# ════════════════════════════════════════════════════════════════════════
+LLVM_INSTALL="$INSTALLDIR/llvm/$LLVM_VERSION"
+
+if [[ ! -f "$LLVM_INSTALL/lib/cmake/llvm/LLVMConfig.cmake" ]]; then
+    echo "[mesagl.bld] === Building LLVM $LLVM_VERSION ==="
+
+    [[ -d "$LLVM_SRC_DIR" ]] || tar -C "$SOURCES" -xf "$SOURCES/llvm-project-${LLVM_VERSION}.src.tar.xz"
+
+    LLVM_BUILD="$BUILD/llvm-build"
+    mkdir -p "$LLVM_BUILD"
+    cd "$LLVM_BUILD"
+    rm -f CMakeCache.txt
+
+    cmake "$LLVM_SRC_DIR/llvm" \
+      -DCMAKE_INSTALL_PREFIX="$LLVM_INSTALL" \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+      -DBUILD_SHARED_LIBS=OFF \
+      -DCMAKE_CXX_COMPILER="$CXX" \
+      -DCMAKE_C_COMPILER="$CC" \
+      -DLLVM_TARGETS_TO_BUILD=X86 \
+      -DLLVM_ENABLE_RTTI=ON \
+      -DLLVM_BUILD_LLVM_DYLIB=ON \
+      -DLLVM_INCLUDE_DOCS=OFF \
+      -DLLVM_INCLUDE_EXAMPLES=OFF \
+      -DLLVM_INCLUDE_TESTS=OFF \
+      -DLLVM_INCLUDE_UTILS=OFF \
+      -DLLVM_ENABLE_PROJECTS=clang \
+      -DCLANG_TOOL_LIBCLANG_BUILD=ON \
+      -DCLANG_BUILD_TOOLS=OFF
+
+    ninja -j16 2>/dev/null || make -j16
+    ninja install 2>/dev/null || make install
+    cd "$BUILD"
+else
+    echo "[mesagl.bld] LLVM $LLVM_VERSION already installed — skipping"
+fi
+
+# ════════════════════════════════════════════════════════════════════════
+# Stage 2 — Mesa 26.2.1 (meson). GLX via the Gallium/xlib winsys (no DRI at
+# all -- gallium-xlib + swrast is Mesa's documented combination for
+# hardware-less software rendering, confirmed 2026-09-03 against a real
+# X2Go project workaround note solving the identical problem), llvm=enabled
+# to get the LLVM-JIT'd llvmpipe rasterizer specifically (rather than the
+# older non-JIT softpipe), osmesa=true so this same build also covers what
+# vtk-osmesa/paraview-osmesa need (VTK/NOTES.md item 5's role, currently
+# filled by VisIt's own private Mesa -- not switched over to this build
+# yet, left as a follow-up). shared-llvm=disabled matches Stage 1's static
+# LLVM build above.
+# ════════════════════════════════════════════════════════════════════════
+MESA_INSTALL="$INSTALLDIR/mesa/$MESA_VERSION"
+
+if [[ ! -e "$MESA_INSTALL/lib/libGL.so.1" ]]; then
+    echo "[mesagl.bld] === Building Mesa $MESA_VERSION ==="
+
+    [[ -d "$MESA_SRC_DIR" ]] || tar -C "$SOURCES" -xf "$SOURCES/mesa-${MESA_VERSION}.tar.xz"
+    cd "$MESA_SRC_DIR"
+
+    MESA_BUILD="$BUILD/mesa-build"
+    rm -rf "$MESA_BUILD"
+
+    PATH="$LLVM_INSTALL/bin:$PATH" meson setup "$MESA_BUILD" \
+      --prefix="$MESA_INSTALL" \
+      --libdir=lib \
+      --buildtype=release \
+      -Dplatforms=x11 \
+      -Dglx=gallium-xlib \
+      -Dgallium-drivers=swrast \
+      -Dllvm=enabled \
+      -Dshared-llvm=disabled \
+      -Dosmesa=true \
+      -Degl=disabled \
+      -Dgbm=disabled \
+      -Dgles1=disabled \
+      -Dgles2=disabled \
+      -Ddri3=disabled \
+      -Dvulkan-drivers=
+
+    echo "[mesagl.bld] Building Mesa..."
+    ninja -C "$MESA_BUILD" -j16
+    ninja -C "$MESA_BUILD" install
+    cd "$BUILD"
+else
+    echo "[mesagl.bld] Mesa $MESA_VERSION already installed — skipping"
+fi
+
+# ════════════════════════════════════════════════════════════════════════
+# swr-preload — generic LD_PRELOAD launcher wrapper, generated into the
+# install tree the same way pv-swr is generated in
+# ../../Paraview/frontera/paraview/pv.bld. Name kept for continuity with
+# the site `swr` module people already know, even though the actual
+# implementation underneath is llvmpipe now, not OpenSWR -- same role
+# (force a real software GL implementation via global symbol interposition
+# instead of relying on glvnd's broken driver discovery), different engine.
+# Self-relocating (resolves its own package root via $0, not a baked
+# absolute path or an env var).
+# ════════════════════════════════════════════════════════════════════════
+mkdir -p "$INSTALLDIR/bin"
+cat > "$INSTALLDIR/bin/swr-preload" <<WRAPEOF
+#!/bin/bash
+# swr-preload — LD_PRELOAD launcher wrapper for MesaGL's own private,
+# llvmpipe-backed libGL.so.1. Frontera has no real GPU (Matrox G200eW3, 2D
+# console only); GLX-linked binaries need this to get real OpenGL 3.2/
+# GLSL 150+ support instead of the base-OS software Mesa's much older cap.
+#
+# Usage: swr-preload <binary> [args...]   e.g. swr-preload ./cone_test
+#
+# Uses LD_PRELOAD, not just LD_LIBRARY_PATH -- confirmed 2026-09-03 that
+# LD_LIBRARY_PATH alone isn't reliable here (tried directly against
+# qt6-vtk's cone_test): something else in the process's own dependency
+# chain can still resolve the system's broken libGL.so.1 through a
+# different path than a plain LD_LIBRARY_PATH search predicts. LD_PRELOAD
+# forces global ELF symbol interposition instead -- this build's
+# libGL.so.1 wins for every GL/GLX call in the process regardless of what
+# else loads. Same reasoning as Paraview/frontera/paraview/pv.bld's
+# pv-swr, generalized beyond just ParaView (name kept for continuity even
+# though this build uses llvmpipe, not OpenSWR, underneath).
+#
+# Generated by mesagl.bld -- do not hand-edit, rerun mesagl.bld instead.
+if [[ \$# -eq 0 ]]; then
+    echo "Usage: \$(basename "\$0") <binary> [args...]" >&2
+    exit 1
+fi
+PKGROOT="\$(cd "\$(dirname "\$0")/.." && pwd)"
+MESA_LIB="\$PKGROOT/mesa/${MESA_VERSION}/lib"
+if [[ ! -e "\$MESA_LIB/libGL.so.1" ]]; then
+    echo "swr-preload: ERROR: \$MESA_LIB/libGL.so.1 not found -- unexpected MesaGL install layout" >&2
+    exit 1
+fi
+BIN="\$1"; shift
+[[ -x "\$(dirname "\$0")/\$BIN" ]] && BIN="\$(dirname "\$0")/\$BIN"
+exec env LD_PRELOAD="\$MESA_LIB/libGL.so.1:\${LD_PRELOAD:-}" "\$BIN" "\$@"
+WRAPEOF
+chmod +x "$INSTALLDIR/bin/swr-preload"
+
+echo ""
+echo "[mesagl.bld] Done. Install tree: $INSTALLDIR"
+echo "             LLVM:  $LLVM_INSTALL"
+echo "             Mesa:  $MESA_INSTALL"
+echo "             Try:   $INSTALLDIR/bin/swr-preload <some GLX binary>"
