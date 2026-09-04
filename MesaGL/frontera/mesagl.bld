@@ -161,10 +161,18 @@ if [[ ! -x "$PYTHON_INSTALL/bin/python3" ]]; then
     # deactivation). Nothing to keep loaded/alive for this venv's python3
     # to keep working, ever, regardless of what else changes later in the
     # script or in a later re-run.
+    # --with-openssl=DIR alone only checks DIR/lib for the actual
+    # libraries -- confirmed live it's not enough on its own here, same
+    # lib-vs-lib64 ambiguity that's bitten this build before (the swr
+    # module, Mesa's own --libdir flag). Explicit LDFLAGS/CPPFLAGS
+    # covering both possible locations, supplementing --with-openssl
+    # rather than replacing it.
     "$PYTHON_SRC_DIR/configure" \
       --prefix="$PYTHON_INSTALL" \
       --with-openssl="$OPENSSL_INSTALL" \
-      CC="$CC" CXX="$CXX"
+      CC="$CC" CXX="$CXX" \
+      CPPFLAGS="-I$OPENSSL_INSTALL/include" \
+      LDFLAGS="-L$OPENSSL_INSTALL/lib64 -L$OPENSSL_INSTALL/lib"
     make -j16
     make install
     cd "$BUILD"
