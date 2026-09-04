@@ -194,6 +194,16 @@ if ! _meson_ok; then
     "$MESON_VENV/bin/pip" install --upgrade pip
     "$MESON_VENV/bin/pip" install "meson>=$MESON_MIN" ninja
 fi
+
+# Outside the _meson_ok-gated block, deliberately -- same "must still run
+# on a re-run where the venv already exists and the block above gets
+# skipped" reasoning as the module-load fix earlier. Python 3.12 removed
+# distutils entirely (deprecated since 3.10); Mesa's meson.build falls
+# back to checking for the packaging PyPI package instead, which isn't
+# installed by default in a bare venv -- confirmed live ("One of Python
+# (3.x) packaging or distutils module is required").
+"$MESON_VENV/bin/pip" show packaging >/dev/null 2>&1 || "$MESON_VENV/bin/pip" install packaging
+
 export PATH="$MESON_VENV/bin:$PATH"
 
 LLVM_VERSION="22.1.8"
