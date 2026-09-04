@@ -164,10 +164,15 @@ else
 fi
 
 # ════════════════════════════════════════════════════════════════════════
-# Stage 2 — Mesa 26.2.1 (meson). GLX via the Gallium/xlib winsys (no DRI at
-# all -- gallium-xlib + swrast is Mesa's documented combination for
-# hardware-less software rendering, confirmed 2026-09-03 against a real
-# X2Go project workaround note solving the identical problem), llvm=enabled
+# Stage 2 — Mesa 26.2.1 (meson). GLX via the xlib winsys (no DRI at all).
+# Originally tried -Dglx=gallium-xlib (an older Mesa combination for
+# hardware-less software rendering documented in a real X2Go project
+# workaround note for the identical problem) -- confirmed live against
+# this actual 26.2.1 release that "gallium-xlib" isn't a valid choice at
+# all anymore (meson's own error listed only auto/disabled/dri/xlib);
+# current Mesa has apparently consolidated the old classic-vs-Gallium xlib
+# distinction away. Plain "xlib" (no real GPU/DRI needed) is what's left
+# for this use case. llvm=enabled
 # to get the LLVM-JIT'd llvmpipe rasterizer specifically (rather than the
 # older non-JIT softpipe), osmesa=true so this same build also covers what
 # vtk-osmesa/paraview-osmesa need (VTK/NOTES.md item 5's role, currently
@@ -191,7 +196,7 @@ if [[ ! -e "$MESA_INSTALL/lib/libGL.so.1" ]]; then
       --libdir=lib \
       --buildtype=release \
       -Dplatforms=x11 \
-      -Dglx=gallium-xlib \
+      -Dglx=xlib \
       -Dgallium-drivers=swrast \
       -Dllvm=enabled \
       -Dshared-llvm=disabled \
