@@ -197,12 +197,24 @@ fi
 
 # Outside the _meson_ok-gated block, deliberately -- same "must still run
 # on a re-run where the venv already exists and the block above gets
-# skipped" reasoning as the module-load fix earlier. Python 3.12 removed
-# distutils entirely (deprecated since 3.10); Mesa's meson.build falls
-# back to checking for the packaging PyPI package instead, which isn't
-# installed by default in a bare venv -- confirmed live ("One of Python
-# (3.x) packaging or distutils module is required").
-"$MESON_VENV/bin/pip" show packaging >/dev/null 2>&1 || "$MESON_VENV/bin/pip" install packaging
+# skipped" reasoning as the module-load fix earlier. Mesa's meson.build
+# needs a handful of extra Python packages beyond meson/ninja themselves,
+# none installed by default in a bare venv:
+#   - packaging: Python 3.12 removed distutils entirely (deprecated since
+#     3.10); Mesa falls back to checking for this instead -- confirmed
+#     live ("One of Python (3.x) packaging or distutils module is
+#     required").
+#   - mako (>=0.8.0): Mesa's own shader/driver code generation templating
+#     engine -- confirmed live ("Python (3.x) mako module >= 0.8.0
+#     required to build mesa").
+#   - PyYAML: seen referenced in Mesa's own build requirements elsewhere
+#     (a "Python (3.x) yaml module (PyYAML) required" error is a known
+#     one for some configurations) -- added proactively here rather than
+#     waiting to hit it as a third one-at-a-time round trip; harmless if
+#     genuinely not needed for this particular configuration.
+for _pkg in packaging mako PyYAML; do
+    "$MESON_VENV/bin/pip" show "$_pkg" >/dev/null 2>&1 || "$MESON_VENV/bin/pip" install "$_pkg"
+done
 
 export PATH="$MESON_VENV/bin:$PATH"
 
