@@ -26,8 +26,6 @@
 #
 # Usage: bash mesagl.bld 2>&1 | tee bld.out
 
-module purge
-
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SYSTEM=frontera
 TREE="$(cd "$HERE/.." && pwd)"          # MesaGL/
@@ -35,6 +33,49 @@ SOURCES="$TREE/sources"
 BUILD="$TREE/build/$SYSTEM"
 INSTALLDIR="$BUILD/mesagl-install"
 
+# ── Bootstrap a modern meson in a private venv ──────────────────────────
+# Mesa 26.x is meson-only and needs meson>=1.4. Frontera's system meson
+# (pip-installed under the broken default /usr/bin/python3, RHEL7 stock
+# 3.6.8) caps out at 0.61.5 -- too old. Frontera's own python3/3.7 module
+# gives a modern-enough Python for a current meson, but (same class of
+# issue as VTK/NOTES.md's "Python -- Frontera is a real problem" section)
+# it isn't reachable under gcc/13.2.0 -- needs gcc/9.1.0 loaded first to
+# even become visible in MODULEPATH.
+#
+# Confirmed 2026-09-04: gcc/9.1.0 alone isn't enough for python3/3.7
+# specifically -- also needs impi/19.0.9 loaded (same "compiler + MPI tier
+# both unlock a deeper module" hierarchy pattern hit on Vista's own
+# module fix). Harmless here despite being loaded: MesaGL has no MPI
+# dependency at all, this combination is purged away below before the
+# actual Mesa/LLVM build, which never sees impi/19.0.9 loaded.
+#
+# Using a venv scoped to this build tree, not `pip install --user` --
+# doesn't touch the build user's own ~/.local environment at all, and is
+# trivially blown away by `build.sh -c` along with the rest of build/.
+# meson itself doesn't need to match gcc/13.2.0's ABI -- it's just the
+# Python-based build-system generator/driver that then invokes whatever
+# CC/CXX we tell it (still gcc/13.2.0, via frontera.env below, unchanged).
+MESON_VENV="$BUILD/meson-venv"
+MESON_MIN="1.4"
+_meson_ok() {
+    [[ -x "$MESON_VENV/bin/meson" ]] || return 1
+    local ver; ver="$("$MESON_VENV/bin/meson" --version 2>/dev/null)"
+    [[ -n "$ver" ]] && printf '%s\n%s\n' "$MESON_MIN" "$ver" | sort -C -V
+}
+if ! _meson_ok; then
+    echo "[mesagl.bld] Bootstrapping meson>=$MESON_MIN in a private venv (system's is too old for Mesa 26.x)..."
+    module purge
+    module load gcc/9.1.0 impi/19.0.9 python3/3.7
+    mkdir -p "$BUILD"
+    rm -rf "$MESON_VENV"
+    python3 -m venv "$MESON_VENV"
+    "$MESON_VENV/bin/pip" install --upgrade pip
+    "$MESON_VENV/bin/pip" install "meson>=$MESON_MIN" ninja
+    module purge
+fi
+export PATH="$MESON_VENV/bin:$PATH"
+
+module purge
 source "$HERE/frontera.env"
 [[ "${BASH_SOURCE[0]}" == "${0}" ]] && set -euo pipefail
 
@@ -50,9 +91,9 @@ MESA_SRC_DIR="$SOURCES/mesa-${MESA_VERSION}"
 }
 
 command -v meson >/dev/null 2>&1 || {
-    echo "[mesagl.bld] ERROR: meson not found -- Mesa 26.x is meson-only."
-    echo "              module load a meson-providing module, or pip install"
-    echo "              meson+ninja into a venv on PATH, then re-run."
+    echo "[mesagl.bld] ERROR: meson not found -- venv bootstrap above should"
+    echo "              have put it on PATH. Check the venv directly:"
+    echo "              $MESON_VENV/bin/meson --version"
     exit 1
 }
 
