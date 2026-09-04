@@ -191,6 +191,13 @@ fi
 # llvm=enabled kept as-is alongside gallium-drivers=llvmpipe -- harmless
 # either way, not confirmed whether it's still meaningful or just
 # vestigial now that llvmpipe is its own explicit driver choice.
+#
+# No dri3 flag (2026-09-04): confirmed via this release's own full
+# meson.options option listing (not just the error message this time) --
+# "dri3" genuinely isn't a valid option name anymore at all, unlike the
+# earlier fixes above which were value/renaming issues on options that
+# still existed. Makes sense: DRI3 only matters for the "dri" glx backend,
+# and this build uses glx=xlib instead -- irrelevant here either way.
 # ════════════════════════════════════════════════════════════════════════
 MESA_INSTALL="$INSTALLDIR/mesa/$MESA_VERSION"
 
@@ -216,7 +223,6 @@ if [[ ! -e "$MESA_INSTALL/lib/libGL.so.1" ]]; then
       -Dgbm=disabled \
       -Dgles1=disabled \
       -Dgles2=disabled \
-      -Ddri3=disabled \
       -Dvulkan-drivers=
 
     echo "[mesagl.bld] Building Mesa..."
