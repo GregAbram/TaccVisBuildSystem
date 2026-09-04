@@ -400,7 +400,23 @@ case "%{tacc_system}" in
     vista)     HOST_NICKNAME="TACC Vista"     ;;
     *)         HOST_NICKNAME="TACC %{tacc_system}" ;;
 esac
-HOST_ALIASES="c*.%{tacc_system}.tacc.utexas.edu"
+# Vista special-cased (2026-09-03): unlike frontera/ls6/stampede3 (confirmed
+# "c*"-only), Vista has multiple compute-node hostname prefixes -- "c*" was
+# confirmed 2026-08-11 against c610-121/c619-092, but a real Grace-Grace
+# (GG) allocation was confirmed live 2026-09-03 as "i614-062" instead,
+# which "c*" doesn't match, causing clientHostDetermination="MachineName"
+# to fail its self-match silently and fall back to a local serial launch
+# regardless of activeProfile. Tried "[ci]*" first -- confirmed VisIt's
+# glob matcher does NOT support bracket character classes (that pattern
+# didn't match "i*" real hostnames at all); dropping the prefix constraint
+# entirely instead ("*.vista...", no leading literal character) covers
+# both known prefixes (and any other Vista node type not yet seen) with a
+# plain wildcard, which is confirmed to work. No risk of over-matching
+# another system's node -- each system has its own domain suffix.
+case "%{tacc_system}" in
+    vista)  HOST_ALIASES="*.vista.tacc.utexas.edu" ;;
+    *)      HOST_ALIASES="c*.%{tacc_system}.tacc.utexas.edu" ;;
+esac
 
 # host field itself (not just hostAliases): confirmed 2026-08-11 on a real
 # Vista node that VisIt's clientHostDetermination="MachineName" self-match
