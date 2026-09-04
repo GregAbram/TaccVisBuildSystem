@@ -36,18 +36,21 @@ INSTALLDIR="$BUILD/mesagl-install"
 # ── Bootstrap a modern meson in a private venv ──────────────────────────
 # Mesa 26.x is meson-only and needs meson>=1.4. Frontera's system meson
 # (pip-installed under the broken default /usr/bin/python3, RHEL7 stock
-# 3.6.8) caps out at 0.61.5 -- too old. Frontera's own python3/3.7 module
-# gives a modern-enough Python for a current meson, but (same class of
-# issue as VTK/NOTES.md's "Python -- Frontera is a real problem" section)
-# it isn't reachable under gcc/13.2.0 -- needs gcc/9.1.0 loaded first to
-# even become visible in MODULEPATH.
+# 3.6.8) caps out at 0.61.5 -- too old. Frontera's own python3 modules
+# aren't reachable under gcc/13.2.0 (same class of issue as VTK/NOTES.md's
+# "Python -- Frontera is a real problem" section) -- confirmed live needs
+# gcc/9.1.0 *and* impi/19.0.9 loaded first to even become visible in
+# MODULEPATH (same "compiler + MPI tier both unlock a deeper module"
+# hierarchy pattern hit on Vista's own module fix). Harmless here despite
+# impi being loaded: MesaGL has no MPI dependency at all, this combination
+# is purged away below before the actual Mesa/LLVM build, which never
+# sees impi/19.0.9 loaded.
 #
-# Confirmed 2026-09-04: gcc/9.1.0 alone isn't enough for python3/3.7
-# specifically -- also needs impi/19.0.9 loaded (same "compiler + MPI tier
-# both unlock a deeper module" hierarchy pattern hit on Vista's own
-# module fix). Harmless here despite being loaded: MesaGL has no MPI
-# dependency at all, this combination is purged away below before the
-# actual Mesa/LLVM build, which never sees impi/19.0.9 loaded.
+# python3/3.7 tried first -- confirmed live it only gets pip to resolve
+# meson 0.55.1 (even older than the system default's 0.61.5; likely an
+# ancient bundled pip in that module unable to resolve/build a modern
+# wheel, not just a Python-version ceiling). python3/3.9.2 (loadable under
+# the same gcc/9.1.0 + impi/19.0.9 pair) used instead.
 #
 # Using a venv scoped to this build tree, not `pip install --user` --
 # doesn't touch the build user's own ~/.local environment at all, and is
@@ -65,7 +68,7 @@ _meson_ok() {
 if ! _meson_ok; then
     echo "[mesagl.bld] Bootstrapping meson>=$MESON_MIN in a private venv (system's is too old for Mesa 26.x)..."
     module purge
-    module load gcc/9.1.0 impi/19.0.9 python3/3.7
+    module load gcc/9.1.0 impi/19.0.9 python3/3.9.2
     mkdir -p "$BUILD"
     rm -rf "$MESON_VENV"
     python3 -m venv "$MESON_VENV"
