@@ -41,10 +41,15 @@ INSTALLDIR="$BUILD/mesagl-install"
 # "Python -- Frontera is a real problem" section) -- confirmed live needs
 # gcc/9.1.0 *and* impi/19.0.9 loaded first to even become visible in
 # MODULEPATH (same "compiler + MPI tier both unlock a deeper module"
-# hierarchy pattern hit on Vista's own module fix). Harmless here despite
-# impi being loaded: MesaGL has no MPI dependency at all, this combination
-# is purged away below before the actual Mesa/LLVM build, which never
-# sees impi/19.0.9 loaded.
+# hierarchy pattern hit on Vista's own module fix).
+#
+# Deliberately NOT purged before the actual Mesa/LLVM build below (see
+# frontera.env's own comment) -- gcc/9.1.0 gets correctly swapped out for
+# gcc/13.2.0 via Lmod's own compiler-family exclusivity when frontera.env
+# loads it, but impi/19.0.9 (not in that family) stays loaded for the
+# rest of the script. Harmless: MesaGL has no MPI dependency at all, and
+# leaving it loaded is what keeps python3/3.9.2 (and libpython3.9.so.1.0)
+# reachable for whenever meson/ninja invoke Python later in the build.
 #
 # python3/3.7 tried first -- confirmed live it only gets pip to resolve
 # meson 0.55.1 (even older than the system default's 0.61.5; likely an
@@ -65,20 +70,27 @@ _meson_ok() {
     local ver; ver="$("$MESON_VENV/bin/meson" --version 2>/dev/null)"
     [[ -n "$ver" ]] && printf '%s\n%s\n' "$MESON_MIN" "$ver" | sort -C -V
 }
+
+# gcc/9.1.0+impi/19.0.9+python3/3.9.2 loaded unconditionally, not just
+# while actually creating the venv -- the venv's own python3 binary
+# dynamically links against libpython3.9.so.1.0 at every invocation, not
+# just venv-creation time, so python3/3.9.2 needs to stay loaded for as
+# long as meson/ninja might get invoked later during the actual build --
+# including a re-run where the venv already exists and _meson_ok skips
+# recreating it (module load would otherwise never happen at all there).
+module purge
+module load gcc/9.1.0 impi/19.0.9 python3/3.9.2
+
 if ! _meson_ok; then
     echo "[mesagl.bld] Bootstrapping meson>=$MESON_MIN in a private venv (system's is too old for Mesa 26.x)..."
-    module purge
-    module load gcc/9.1.0 impi/19.0.9 python3/3.9.2
     mkdir -p "$BUILD"
     rm -rf "$MESON_VENV"
     python3 -m venv "$MESON_VENV"
     "$MESON_VENV/bin/pip" install --upgrade pip
     "$MESON_VENV/bin/pip" install "meson>=$MESON_MIN" ninja
-    module purge
 fi
 export PATH="$MESON_VENV/bin:$PATH"
 
-module purge
 source "$HERE/frontera.env"
 [[ "${BASH_SOURCE[0]}" == "${0}" ]] && set -euo pipefail
 
