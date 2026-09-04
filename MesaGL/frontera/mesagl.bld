@@ -165,20 +165,25 @@ fi
 
 # ════════════════════════════════════════════════════════════════════════
 # Stage 2 — Mesa 26.2.1 (meson). GLX via the xlib winsys (no DRI at all).
-# Originally tried -Dglx=gallium-xlib (an older Mesa combination for
-# hardware-less software rendering documented in a real X2Go project
-# workaround note for the identical problem) -- confirmed live against
-# this actual 26.2.1 release that "gallium-xlib" isn't a valid choice at
-# all anymore (meson's own error listed only auto/disabled/dri/xlib);
-# current Mesa has apparently consolidated the old classic-vs-Gallium xlib
-# distinction away. Plain "xlib" (no real GPU/DRI needed) is what's left
-# for this use case. llvm=enabled
-# to get the LLVM-JIT'd llvmpipe rasterizer specifically (rather than the
-# older non-JIT softpipe), osmesa=true so this same build also covers what
-# vtk-osmesa/paraview-osmesa need (VTK/NOTES.md item 5's role, currently
-# filled by VisIt's own private Mesa -- not switched over to this build
-# yet, left as a follow-up). shared-llvm=disabled matches Stage 1's static
-# LLVM build above.
+# Two flags corrected live against this actual 26.2.1 release rather than
+# older/third-party docs found via web search beforehand:
+#   - glx: tried "gallium-xlib" first (an older Mesa combination for
+#     hardware-less software rendering, documented in a real X2Go project
+#     workaround note for the identical problem) -- meson rejected it
+#     outright, only auto/disabled/dri/xlib are valid now. Plain "xlib"
+#     (no real GPU/DRI needed) is what's left for this use case.
+#   - gallium-drivers: tried "swrast" first (the older umbrella name,
+#     disambiguated via a separate llvm=enabled/disabled flag) -- also
+#     rejected; current Mesa has split this into standalone "llvmpipe" and
+#     "softpipe" choices instead. Using "llvmpipe" directly (the LLVM-JIT'd
+#     rasterizer, not the older non-JIT softpipe).
+# osmesa=true so this same build also covers what vtk-osmesa/paraview-osmesa
+# need (VTK/NOTES.md item 5's role, currently filled by VisIt's own
+# private Mesa -- not switched over to this build yet, left as a
+# follow-up). shared-llvm=disabled matches Stage 1's static LLVM build
+# above. llvm=enabled kept as-is alongside gallium-drivers=llvmpipe --
+# harmless either way, not confirmed whether it's still meaningful or
+# just vestigial now that llvmpipe is its own explicit driver choice.
 # ════════════════════════════════════════════════════════════════════════
 MESA_INSTALL="$INSTALLDIR/mesa/$MESA_VERSION"
 
@@ -197,7 +202,7 @@ if [[ ! -e "$MESA_INSTALL/lib/libGL.so.1" ]]; then
       --buildtype=release \
       -Dplatforms=x11 \
       -Dglx=xlib \
-      -Dgallium-drivers=swrast \
+      -Dgallium-drivers=llvmpipe \
       -Dllvm=enabled \
       -Dshared-llvm=disabled \
       -Dosmesa=true \
