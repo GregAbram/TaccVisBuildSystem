@@ -15,8 +15,9 @@
 # GLSL 1.50 on its own; Frontera's problem is just an ancient RHEL7-era
 # system Mesa. This package builds a current, latest-stable Mesa (llvmpipe,
 # not OpenSWR -- see mesagl.bld's own header for why that swap) with a
-# proper LD_PRELOAD wrapper (swr-preload, name kept for continuity with the
-# site module people already know) instead — see
+# proper LD_PRELOAD wrapper (mesagl-preload, named after the package
+# rather than after the site swr module, since this build uses llvmpipe,
+# not OpenSWR) instead — see
 # ../MesaGL/frontera/mesagl.bld for the full story and
 # ../Paraview/frontera/paraview/pv.bld's own pv-swr for the sibling
 # workaround this is meant to eventually let ParaView adopt instead of
@@ -54,7 +55,7 @@ Summary: MesaGL (private Mesa 26.2.1 GLX+llvmpipe+OSMesa, LLVM 22.1.8) install
 # Qt6/qt6-tar.spec: that include is what causes comp_fam_ver to get
 # defined, which name-defines-noreloc.inc uses to nest this package's
 # modulefile under a specific compiler's MODULEPATH tier. MesaGL needs to
-# be reachable by swr-preload regardless of which compiler the *consuming*
+# be reachable by mesagl-preload regardless of which compiler the *consuming*
 # binary (pvserver, cone_test, whatever) happened to be built with, so it
 # sits at the top level too, not nested under gcc13_2/modulefiles/mesagl.
 # Its own build-time compiler need (gcc/13.2.0) is handled inside the
@@ -102,7 +103,7 @@ Group: System Environment/Base
 %description package
 Private Mesa 26.2.1 (GLX via gallium-xlib, llvmpipe, and OSMesa Gallium
 drivers; EGL explicitly disabled) built against a matching private
-LLVM 22.1.8, for Frontera's no-GPU nodes. Provides swr-preload, a generic
+LLVM 22.1.8, for Frontera's no-GPU nodes. Provides mesagl-preload, a generic
 LD_PRELOAD
 launcher wrapper for GLX-linked binaries that need real OpenGL 3.2/GLSL
 150+ support instead of the base-OS software Mesa fallback's much older
@@ -191,12 +192,12 @@ The %{MODULE_VAR} module defines the following environment variables:
 TACC_%{MODULE_VAR}_DIR, TACC_%{MODULE_VAR}_LIB, TACC_%{MODULE_VAR}_BIN for
 the location of the MesaGL distribution, libraries, and tools respectively.
 
-Puts swr-preload on PATH -- a generic LD_PRELOAD launcher wrapper for
+Puts mesagl-preload on PATH -- a generic LD_PRELOAD launcher wrapper for
 GLX-linked binaries on Frontera's GPU-less nodes:
-    swr-preload <binary> [args...]
+    mesagl-preload <binary> [args...]
 e.g.
-    swr-preload pvserver
-    swr-preload ./cone_test
+    mesagl-preload pvserver
+    mesagl-preload ./cone_test
 ]]
 
 --help(help_msg)
@@ -217,7 +218,7 @@ local pkg_dir           = "%{INSTALL_DIR}"
 
 family("%{pkg_base_name}")
 prepend_path(    "PATH",                pathJoin(pkg_dir, "bin"))
--- No LD_LIBRARY_PATH/LD_PRELOAD set here, deliberately -- swr-preload is
+-- No LD_LIBRARY_PATH/LD_PRELOAD set here, deliberately -- mesagl-preload is
 -- an explicit, opt-in, process-scoped wrapper (LD_PRELOAD only for the one
 -- process it launches), not something that should silently apply to every
 -- process in a shell for as long as this module stays loaded. Same
