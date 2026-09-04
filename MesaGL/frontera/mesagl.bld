@@ -37,19 +37,21 @@ INSTALLDIR="$BUILD/mesagl-install"
 # Mesa 26.x is meson-only and needs meson>=1.4. Frontera's system meson
 # (pip-installed under the broken default /usr/bin/python3, RHEL7 stock
 # 3.6.8) caps out at 0.61.5 -- too old. Frontera's own python3 modules
-# aren't reachable under gcc/13.2.0 (same class of issue as VTK/NOTES.md's
-# "Python -- Frontera is a real problem" section) -- confirmed live needs
-# gcc/9.1.0 *and* impi/19.0.9 loaded first to even become visible in
-# MODULEPATH (same "compiler + MPI tier both unlock a deeper module"
-# hierarchy pattern hit on Vista's own module fix).
+# aren't reachable under this repo's usual gcc/13.2.0 (same class of
+# issue as VTK/NOTES.md's "Python -- Frontera is a real problem" section)
+# -- confirmed live needs gcc/9.1.0 *and* impi/19.0.9 loaded first to even
+# become visible in MODULEPATH (same "compiler + MPI tier both unlock a
+# deeper module" hierarchy pattern hit on Vista's own module fix).
 #
-# Deliberately NOT purged before the actual Mesa/LLVM build below (see
-# frontera.env's own comment) -- gcc/9.1.0 gets correctly swapped out for
-# gcc/13.2.0 via Lmod's own compiler-family exclusivity when frontera.env
-# loads it, but impi/19.0.9 (not in that family) stays loaded for the
-# rest of the script. Harmless: MesaGL has no MPI dependency at all, and
-# leaving it loaded is what keeps python3/3.9.2 (and libpython3.9.so.1.0)
-# reachable for whenever meson/ninja invoke Python later in the build.
+# Deliberately NOT purged, and frontera.env deliberately does NOT swap to
+# gcc/13.2.0 (see its own comment) -- confirmed live that even without an
+# explicit purge, Lmod's own compiler-family swap marks python3/3.9.2
+# "Inactive" as a side effect of loading a different gcc, breaking the
+# venv's python3 the same way a purge did. Staying on gcc/9.1.0 for the
+# whole build sidesteps this entirely: MesaGL has no MPI dependency, so
+# impi/19.0.9 staying loaded is harmless, and gcc/9.1.0 is C++17-capable
+# enough for both LLVM 22.x and Mesa 26.x (see frontera.env for why ABI
+# match with this repo's own gcc/13.2.0 build isn't a concern here).
 #
 # python3/3.7 tried first -- confirmed live it only gets pip to resolve
 # meson 0.55.1 (even older than the system default's 0.61.5; likely an
@@ -60,9 +62,11 @@ INSTALLDIR="$BUILD/mesagl-install"
 # Using a venv scoped to this build tree, not `pip install --user` --
 # doesn't touch the build user's own ~/.local environment at all, and is
 # trivially blown away by `build.sh -c` along with the rest of build/.
-# meson itself doesn't need to match gcc/13.2.0's ABI -- it's just the
-# Python-based build-system generator/driver that then invokes whatever
-# CC/CXX we tell it (still gcc/13.2.0, via frontera.env below, unchanged).
+# meson itself doesn't need to match the target compiler's ABI -- it's
+# just the Python-based build-system generator/driver that then invokes
+# whatever CC/CXX we tell it (gcc/9.1.0, via frontera.env below -- see
+# that file's own comment for why staying on this compiler, not this
+# repo's usual gcc/13.2.0, is fine for MesaGL specifically).
 MESON_VENV="$BUILD/meson-venv"
 MESON_MIN="1.4"
 _meson_ok() {
