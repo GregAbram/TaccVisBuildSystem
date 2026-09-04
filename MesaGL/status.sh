@@ -56,12 +56,12 @@ fi
 
 LLVM_CFG="$B/mesagl-install/llvm/22.1.8/lib/cmake/llvm/LLVMConfig.cmake"
 MESA_LIB="$B/mesagl-install/mesa/26.2.1/lib/libGL.so.1"
-WRAPPER="$B/mesagl-install/bin/mesagl-preload"
+WRAPPER="$B/mesagl-install/bin/mesagl"
 [[ -f "$LLVM_CFG" ]] && printf "      ${GRN}✓${NC} llvm 22.1.8 installed   %s\n" "$(_mstr "$LLVM_CFG")" \
                       || printf "      ${DIM}· llvm 22.1.8 not installed${NC}\n"
 [[ -e "$MESA_LIB" ]]  && printf "      ${GRN}✓${NC} mesa 26.2.1 installed  %s\n" "$(_mstr "$MESA_LIB")" \
                       || printf "      ${DIM}· mesa 26.2.1 not installed${NC}\n"
-[[ -x "$WRAPPER" ]]   && printf "      ${GRN}✓${NC} mesagl-preload generated  %s\n" "$(_mstr "$WRAPPER")" \
-                      || printf "      ${DIM}· mesagl-preload not generated${NC}\n"
+[[ -x "$WRAPPER" ]]   && printf "      ${GRN}✓${NC} mesagl generated  %s\n" "$(_mstr "$WRAPPER")" \
+                      || printf "      ${DIM}· mesagl not generated${NC}\n"
 
 echo ""

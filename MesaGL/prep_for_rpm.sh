@@ -88,7 +88,7 @@ clean_rpaths() {
 }
 
 SRCDIR="$B/mesagl-install"
-SENTINEL="$SRCDIR/bin/mesagl-preload"
+SENTINEL="$SRCDIR/bin/mesagl"
 if [[ ! -e "$SENTINEL" ]]; then
     echo "[prep_for_rpm] SKIP mesagl — not built yet ($SENTINEL not found)"
     exit 0
@@ -103,7 +103,7 @@ cp -a "$SRCDIR" "$STAGE"
 
 # LLVM's own headers/static archives/build-only tools aren't needed at
 # runtime by anything downstream (Mesa links LLVM statically, per
-# --disable-llvm-shared-libs) -- only Mesa's actual lib/ + mesagl-preload are
+# --disable-llvm-shared-libs) -- only Mesa's actual lib/ + mesagl are
 # ever used. Keeping LLVM's install out of the shipped tarball entirely
 # would shrink this a lot, but leaving it in for now (first pass) rather
 # than assuming that's safe without confirming nothing else expects it.

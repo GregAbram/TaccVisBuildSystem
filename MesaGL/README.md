@@ -50,7 +50,7 @@ so this package builds a current, latest-stable Mesa instead, using
 **llvmpipe** (Mesa's standard LLVM-JIT'd software rasterizer — same role
 OpenSWR played, no separate exotic driver, no patches needed since a
 current release builds cleanly against a current toolchain by design).
-The wrapper script is named `mesagl-preload`, after the package, rather
+The wrapper script is named `mesagl`, after the package, rather
 than after the site `swr` module — the implementation underneath is
 llvmpipe, not OpenSWR, so a swr-named wrapper would misdescribe it.
 
@@ -87,13 +87,13 @@ mkdir -p /tmp/rpmtest && cd /tmp/rpmtest
 rpm2cpio /path/to/mesagl-*.rpm | cpio -idmv
 cp /path/to/TaccVisBuildSystem/local-modules.sh .
 source local-modules.sh mesagl
-mesagl-preload ./cone_test        # or any other GLX-linked binary
+mesagl ./cone_test        # or any other GLX-linked binary
 ```
 
 Or, before packaging at all, straight out of the raw build tree:
 
 ```bash
-build/frontera/mesagl-install/bin/mesagl-preload ./cone_test
+build/frontera/mesagl-install/bin/mesagl ./cone_test
 ```
 
 ## Status

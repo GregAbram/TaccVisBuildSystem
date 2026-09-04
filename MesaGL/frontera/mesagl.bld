@@ -338,7 +338,7 @@ fi
 # got renamed to (the old boolean -Dosmesa=true meson option doesn't
 # exist in this release's meson.options at all -- meson_options.txt
 # itself was also renamed to meson.options in newer Meson). Not needed
-# for MesaGL's actual purpose here (GLX+llvmpipe for mesagl-preload);
+# for MesaGL's actual purpose here (GLX+llvmpipe for mesagl);
 # switching vtk-osmesa/paraview-osmesa to this build is still an
 # unstarted follow-up, so there's nothing depending on it yet.
 # shared-llvm=disabled matches Stage 1's static LLVM build above.
@@ -388,7 +388,7 @@ else
 fi
 
 # ════════════════════════════════════════════════════════════════════════
-# mesagl-preload — generic LD_PRELOAD launcher wrapper, generated into the
+# mesagl — generic LD_PRELOAD launcher wrapper, generated into the
 # install tree the same way pv-swr is generated in
 # ../../Paraview/frontera/paraview/pv.bld. Named after the package
 # (MesaGL), not "swr" -- this build uses llvmpipe, not OpenSWR, so a
@@ -399,14 +399,14 @@ fi
 # root via $0, not a baked absolute path or an env var).
 # ════════════════════════════════════════════════════════════════════════
 mkdir -p "$INSTALLDIR/bin"
-cat > "$INSTALLDIR/bin/mesagl-preload" <<WRAPEOF
+cat > "$INSTALLDIR/bin/mesagl" <<WRAPEOF
 #!/bin/bash
-# mesagl-preload — LD_PRELOAD launcher wrapper for MesaGL's own private,
+# mesagl — LD_PRELOAD launcher wrapper for MesaGL's own private,
 # llvmpipe-backed libGL.so.1. Frontera has no real GPU (Matrox G200eW3, 2D
 # console only); GLX-linked binaries need this to get real OpenGL 3.2/
 # GLSL 150+ support instead of the base-OS software Mesa's much older cap.
 #
-# Usage: mesagl-preload <binary> [args...]   e.g. mesagl-preload ./cone_test
+# Usage: mesagl <binary> [args...]   e.g. mesagl ./cone_test
 #
 # Uses LD_PRELOAD, not just LD_LIBRARY_PATH -- confirmed 2026-09-03 that
 # LD_LIBRARY_PATH alone isn't reliable here (tried directly against
@@ -426,17 +426,17 @@ fi
 PKGROOT="\$(cd "\$(dirname "\$0")/.." && pwd)"
 MESA_LIB="\$PKGROOT/mesa/${MESA_VERSION}/lib"
 if [[ ! -e "\$MESA_LIB/libGL.so.1" ]]; then
-    echo "mesagl-preload: ERROR: \$MESA_LIB/libGL.so.1 not found -- unexpected MesaGL install layout" >&2
+    echo "mesagl: ERROR: \$MESA_LIB/libGL.so.1 not found -- unexpected MesaGL install layout" >&2
     exit 1
 fi
 BIN="\$1"; shift
 [[ -x "\$(dirname "\$0")/\$BIN" ]] && BIN="\$(dirname "\$0")/\$BIN"
 exec env LD_PRELOAD="\$MESA_LIB/libGL.so.1:\${LD_PRELOAD:-}" "\$BIN" "\$@"
 WRAPEOF
-chmod +x "$INSTALLDIR/bin/mesagl-preload"
+chmod +x "$INSTALLDIR/bin/mesagl"
 
 echo ""
 echo "[mesagl.bld] Done. Install tree: $INSTALLDIR"
 echo "             LLVM:  $LLVM_INSTALL"
 echo "             Mesa:  $MESA_INSTALL"
-echo "             Try:   $INSTALLDIR/bin/mesagl-preload <some GLX binary>"
+echo "             Try:   $INSTALLDIR/bin/mesagl <some GLX binary>"
