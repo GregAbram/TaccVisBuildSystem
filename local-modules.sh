@@ -369,14 +369,14 @@ case "$_LM_APP" in
         _lm_load_qt6_compiler
         export PATH="$_LM_DIR/bin:$PATH"
         # No LD_LIBRARY_PATH, deliberately -- same reasoning as
-        # mesagl-tar.spec's modulefile comment: swr-preload is an explicit,
+        # mesagl-tar.spec's modulefile comment: mesagl is an explicit,
         # opt-in, process-scoped LD_PRELOAD wrapper, not something that
         # should apply to every process in the shell just because this
         # module is loaded. Mesa's own .so files find each other via
         # $ORIGIN-relative RPATH (prep_for_rpm.sh's clean_rpaths backfill).
         _lm_export_common MESAGL "$_LM_DIR" mesa/26.2.1/lib
         echo "[local-modules.sh] mesagl -> $_LM_DIR"
-        echo "[local-modules.sh]   try: swr-preload <some GLX binary>"
+        echo "[local-modules.sh]   try: mesagl <some GLX binary>"
         ;;
 
     *)
