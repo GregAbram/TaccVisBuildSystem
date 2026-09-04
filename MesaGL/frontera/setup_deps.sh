@@ -31,6 +31,16 @@
 #                                      repo's usual compiler, rather than
 #                                      fighting Lmod's own hierarchy
 #                                      deactivation)
+#   openssl-3.4.0.tar.gz               (also built from source -- Frontera's
+#                                      system OpenSSL is 1.0.2k, confirmed
+#                                      live too old for Python 3.12's _ssl
+#                                      module (needs >=1.1.1); configure
+#                                      silently skips _ssl rather than
+#                                      failing, which then breaks pip's own
+#                                      HTTPS access to PyPI entirely. Same
+#                                      "build our own modern one rather than
+#                                      fight Frontera's old system libs"
+#                                      reasoning as Python itself.
 #
 # URLs confirmed reachable 2026-09-04: Mesa's archive keeps old-ish
 # releases at archive.mesa3d.org/mesa-<version>.tar.xz; LLVM's GitHub
@@ -63,6 +73,9 @@ MESA_FILE="mesa-${MESA_VERSION}.tar.xz"
 PYTHON_VERSION="3.12.8"
 PYTHON_FILE="Python-${PYTHON_VERSION}.tar.xz"
 
+OPENSSL_VERSION="3.4.0"
+OPENSSL_FILE="openssl-${OPENSSL_VERSION}.tar.gz"
+
 mkdir -p "$SOURCES"
 cd "$SOURCES"
 
@@ -79,9 +92,11 @@ _fetch() {
 _fetch "$LLVM_FILE" "https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_VERSION}/${LLVM_FILE}"
 _fetch "$MESA_FILE" "https://archive.mesa3d.org/${MESA_FILE}"
 _fetch "$PYTHON_FILE" "https://www.python.org/ftp/python/${PYTHON_VERSION}/${PYTHON_FILE}"
+_fetch "$OPENSSL_FILE" "https://www.openssl.org/source/${OPENSSL_FILE}"
 
 echo ""
 echo "[setup_deps] sources ready in $SOURCES:"
 echo "  $LLVM_FILE"
 echo "  $MESA_FILE"
 echo "  $PYTHON_FILE"
+echo "  $OPENSSL_FILE"
