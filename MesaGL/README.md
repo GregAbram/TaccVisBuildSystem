@@ -34,10 +34,10 @@ at a real software `libGL.so.1` still hit the same failure. Only
 `LD_PRELOAD`-ing it works, forcing global ELF symbol interposition so
 every `gl*`/`glX*` call in the process resolves to the real implementation
 regardless of what else loads (glvnd's own broken driver discovery never
-gets a chance to run). See `frontera/mesagl.bld`'s own header comment and
-`../Paraview/frontera/paraview/pv.bld`'s `pv-swr` wrapper (the sibling
-workaround this package is meant to let ParaView eventually adopt instead
-of maintaining its own separate copy — not done yet).
+gets a chance to run). See `frontera/mesagl.bld`'s own header comment.
+ParaView's own Frontera pvserver launch now uses this module directly
+(2026-09-04, `../Paraview/paraview6-tar.spec`'s `pv-parallel-startup`)
+instead of the old `pv-swr`/site-swr-module wrapper it used to carry.
 
 **Not OpenSWR.** VisIt solves this for itself with a *much* older private
 build (`build_visit --mesagl`: Mesa 17.3.9 + LLVM 6.0.1 + OpenSWR, 8 source

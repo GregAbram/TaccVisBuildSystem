@@ -18,11 +18,10 @@
 # proper LD_PRELOAD wrapper (mesagl, named after the package
 # rather than after the site swr module, since this build uses llvmpipe,
 # not OpenSWR) instead — see
-# ../MesaGL/frontera/mesagl.bld for the full story and
-# ../Paraview/frontera/paraview/pv.bld's own pv-swr for the sibling
-# workaround this is meant to eventually let ParaView adopt instead of
-# maintaining its own separate copy (not done yet — deliberately left as a
-# follow-up, not bundled into this change).
+# ../MesaGL/frontera/mesagl.bld for the full story. ParaView's own
+# Frontera pvserver launch now uses this module directly (2026-09-04,
+# ../Paraview/paraview6-tar.spec's pv-parallel-startup) instead of the
+# old pv-swr/site-swr-module wrapper it used to carry.
 #
 # Installs a pre-built tarball produced by this repo's own mesagl.bld +
 # prep_for_rpm.sh (see prep_for_rpm.sh's header for the $ORIGIN-RPATH
