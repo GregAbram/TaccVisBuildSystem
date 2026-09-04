@@ -76,6 +76,9 @@ PYTHON_FILE="Python-${PYTHON_VERSION}.tar.xz"
 OPENSSL_VERSION="3.4.0"
 OPENSSL_FILE="openssl-${OPENSSL_VERSION}.tar.gz"
 
+XSHMFENCE_VERSION="1.3.2"
+XSHMFENCE_FILE="libxshmfence-${XSHMFENCE_VERSION}.tar.xz"
+
 mkdir -p "$SOURCES"
 cd "$SOURCES"
 
@@ -93,6 +96,7 @@ _fetch "$LLVM_FILE" "https://github.com/llvm/llvm-project/releases/download/llvm
 _fetch "$MESA_FILE" "https://archive.mesa3d.org/${MESA_FILE}"
 _fetch "$PYTHON_FILE" "https://www.python.org/ftp/python/${PYTHON_VERSION}/${PYTHON_FILE}"
 _fetch "$OPENSSL_FILE" "https://www.openssl.org/source/${OPENSSL_FILE}"
+_fetch "$XSHMFENCE_FILE" "https://www.x.org/releases/individual/lib/${XSHMFENCE_FILE}"
 
 echo ""
 echo "[setup_deps] sources ready in $SOURCES:"
@@ -100,3 +104,4 @@ echo "  $LLVM_FILE"
 echo "  $MESA_FILE"
 echo "  $PYTHON_FILE"
 echo "  $OPENSSL_FILE"
+echo "  $XSHMFENCE_FILE"
