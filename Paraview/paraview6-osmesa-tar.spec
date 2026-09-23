@@ -224,12 +224,10 @@ touch $RPM_BUILD_ROOT/%{MODULE_DIR}/.tacc_module_canary
 # load("qt6") here -- just the compiler. Guarded the same way (isloaded()
 # check) since on ls6/stampede3 this could otherwise clobber VisIt's own
 # already-loaded Intel compiler via Lmod's family("compiler") exclusivity.
-case $TACC_SYSTEM in
-  frontera)  PV_COMPILER="gcc/13.2.0"; PV_COMPILER_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
-  ls6)       PV_COMPILER="gcc/13.2.0"; PV_COMPILER_ISLOADED_CHECK='isloaded("gcc/13.2.0") or isloaded("intel/24.1")' ;;
-  stampede3) PV_COMPILER="gcc/13.2.0"; PV_COMPILER_ISLOADED_CHECK='isloaded("gcc/13.2.0") or isloaded("intel/26.0")' ;;
-  vista)     PV_COMPILER="gcc/13.2.0"; PV_COMPILER_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
-esac
+# Shared with Paraview/paraview6-tar.spec and Qt6/qt6-tar.spec via
+# vis-apps.inc instead of a hand-copied case statement. Sets
+# $VISAPPS_COMPILER / $VISAPPS_COMPILER_ISLOADED_CHECK.
+%include vis-apps.inc
 
 cat > $RPM_BUILD_ROOT/%{MODULE_DIR}/%{MODULE_FILENAME} << EOF
 
@@ -255,14 +253,21 @@ setenv("TACC_%{MODULE_VAR}_DEBUG","1")
 -- pvserver/pvbatch/etc. were linked against this MPI (absolute RUNPATH
 -- entry already resolves the library itself) -- load it anyway for
 -- ibrun/SLURM PMI integration.
-load("$MPI_MODULE")
+--
+-- depends_on(), not load() (2026-09-23): load() always unloads $MPI_MODULE
+-- when paraview-osmesa itself is unloaded, even if you'd loaded it
+-- yourself beforehand for an unrelated job -- Lmod doesn't reference-count
+-- load(). depends_on() does.
+depends_on("$MPI_MODULE")
 
 -- Compiler runtime (libstdc++/libgcc_s/libssp) is no longer bundled
 -- (2026-08-15 -- see prep_for_rpm.sh's unbundle_shared_deps()); load it
 -- explicitly instead, guarded against an already-loaded, ABI-compatible
 -- Intel compiler the same way paraview6-tar.spec's modulefile is.
-if not ($PV_COMPILER_ISLOADED_CHECK) then
-    load("$PV_COMPILER")
+-- depends_on(), not load(), for the same independently-loaded-module
+-- reason as $MPI_MODULE above.
+if not ($VISAPPS_COMPILER_ISLOADED_CHECK) then
+    depends_on("$VISAPPS_COMPILER")
 end
 
 -- Create environment variables.

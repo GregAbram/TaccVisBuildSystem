@@ -300,7 +300,18 @@ setenv("TACC_%{MODULE_VAR}_DEBUG","1")
 
 -- Not bundled here (unlike Paraview's fixup_bundle) -- see PERCENTinstall above
 -- for the per-system derivation and the objdump/ldd evidence.
-load($RUNTIME_MODULES)
+--
+-- depends_on(), not load() (2026-09-23): load() always unloads every
+-- module named here when visit itself is unloaded, even ones you'd
+-- loaded yourself beforehand for unrelated work -- Lmod doesn't
+-- reference-count load(). depends_on() does, and accepts the same
+-- multi-module-name form load() does. Note this list still has no
+-- isloaded() guard against an already-loaded, ABI-compatible alternate
+-- compiler the way Qt6/Paraview's does -- VisIt's own per-system build
+-- toolchain genuinely varies (see PERCENTinstall above), so an
+-- alternate-compatible check would need different logic than
+-- vis-apps.inc's, not a copy of it. Left as a follow-up.
+depends_on($RUNTIME_MODULES)
 
 -- Qt6 core libs (libQt6*.so*) are no longer bundled either (2026-08-15 --
 -- see prep_for_rpm.sh, which now deletes them from the staged copy) --
@@ -310,8 +321,10 @@ load($RUNTIME_MODULES)
 -- so there's no family("compiler") exclusivity risk here -- qt6 loading
 -- cleanly coexists with whichever Intel/gcc compiler $RUNTIME_MODULES
 -- above already loaded (qt6's own modulefile has its own isloaded() guard
--- for its compiler need, see Qt6/qt6-tar.spec).
-load("qt6")
+-- for its compiler need, see Qt6/qt6-tar.spec). depends_on(), not load(),
+-- for the same independently-loaded-module reason as $RUNTIME_MODULES
+-- above.
+depends_on("qt6")
 
 -- Create environment variables.
 local pkg_dir           = "%{INSTALL_DIR}"

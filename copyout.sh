@@ -53,6 +53,15 @@ for i in $(find . -maxdepth 4 -iname '*tarball*' -type d); do
         cp -v "$j" "$SPECS/"
         chown build:build "$SPECS/$(basename "$j")"
     done
+    # vis-apps.inc (staged alongside qt6/paraview's spec by stage-rpm.sh) --
+    # qt6-tar.spec/paraview6-tar.spec/paraview6-osmesa-tar.spec %include it,
+    # so rpmbuild needs it sitting in SPECS/ too, same as the specs
+    # themselves.
+    for j in "$i"/*.inc; do
+        [[ -e "$j" ]] || continue
+        cp -v "$j" "$SPECS/"
+        chown build:build "$SPECS/$(basename "$j")"
+    done
 done
 
 cp -v build-vis-rpms.sh "$SPECS/"

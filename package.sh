@@ -153,6 +153,12 @@ build_one_rpm() {
     cp "$tarball" "$TOPDIR/SOURCES/"
     cp "$staged_spec" "$TOPDIR/SPECS/"
     cp "$INCS"/*.inc "$TOPDIR/SPECS/"
+    # vis-apps.inc: this repo's own shared compiler-selection table
+    # (%include'd by qt6-tar.spec/paraview6-tar.spec/paraview6-osmesa-tar.spec),
+    # staged alongside the spec by stage-rpm.sh -- distinct from $INCS above,
+    # which is the site's own TACC-private RPM macro includes.
+    [[ -f "$HERE/$project_dir/rpm-tarballs/vis-apps.inc" ]] && \
+        cp "$HERE/$project_dir/rpm-tarballs/vis-apps.inc" "$TOPDIR/SPECS/"
 
     echo "[package.sh]   rpmbuild -bb $spec_file"
     if ! (cd "$TOPDIR/SPECS" && rpmbuild -bb --define "_topdir $TOPDIR" \

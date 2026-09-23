@@ -258,16 +258,13 @@ touch $RPM_BUILD_ROOT/%{MODULE_DIR}/.tacc_module_canary
 
 # Per-system compiler ParaView was actually built with, and what (if
 # anything) already-loaded is known to satisfy that need without an
-# explicit load() -- same reasoning/values as Qt6/qt6-tar.spec (kept in
-# sync; ParaView's GUI variant doesn't use MPI so ls6/stampede3's guard is
-# only against a compiler-family conflict with VisIt's own Intel compiler,
-# which this GUI variant's own build never touches).
-case $TACC_SYSTEM in
-  frontera)  QT6_COMPILER="gcc/13.2.0"; QT6_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
-  ls6)       QT6_COMPILER="gcc/13.2.0"; QT6_ISLOADED_CHECK='isloaded("gcc/13.2.0") or isloaded("intel/24.1")' ;;
-  stampede3) QT6_COMPILER="gcc/13.2.0"; QT6_ISLOADED_CHECK='isloaded("gcc/13.2.0") or isloaded("intel/26.0")' ;;
-  vista)     QT6_COMPILER="gcc/13.2.0"; QT6_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
-esac
+# explicit load() -- shared with Qt6/qt6-tar.spec and
+# paraview6-osmesa-tar.spec via vis-apps.inc instead of a hand-copied case
+# statement (ParaView's GUI variant doesn't use MPI so ls6/stampede3's
+# guard is only against a compiler-family conflict with VisIt's own Intel
+# compiler, which this GUI variant's own build never touches). Sets
+# $VISAPPS_COMPILER / $VISAPPS_COMPILER_ISLOADED_CHECK.
+%include vis-apps.inc
 
 cat > $RPM_BUILD_ROOT/%{MODULE_DIR}/%{MODULE_FILENAME} << EOF
 
@@ -297,10 +294,17 @@ local pkg_dir           = "%{INSTALL_DIR}"
 -- (2026-08-15): see Qt6/qt6-tar.spec's own comment for why an
 -- unconditional load() here would risk swapping out an already-loaded,
 -- ABI-compatible Intel compiler via Lmod's family("compiler") exclusivity.
-if not ($QT6_ISLOADED_CHECK) then
-    load("$QT6_COMPILER")
+--
+-- depends_on(), not load() (2026-09-23): load() always unloads its target
+-- when paraview itself is unloaded, even if the target was independently
+-- loaded before paraview ever ran -- Lmod doesn't reference-count load().
+-- depends_on() does: it only unloads what it actually loaded on paraview's
+-- behalf, leaving anything you loaded yourself alone. See
+-- Paraview/RPM-PACKAGING-NOTES.md.
+if not ($VISAPPS_COMPILER_ISLOADED_CHECK) then
+    depends_on("$VISAPPS_COMPILER")
 end
-load("qt6")
+depends_on("qt6")
 
 family("%{pkg_base_name}")
 prepend_path(    "PATH",                pathJoin(pkg_dir, "bin"))

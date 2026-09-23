@@ -269,14 +269,12 @@ touch $RPM_BUILD_ROOT/%{MODULE_DIR}/.tacc_module_canary
 # it -- ls6/stampede3 each list the intel version VisIt itself load()s
 # before this module for exactly that reason (confirmed 2026-08-15
 # against both) -- frontera/vista never load intel at all (their VisIt
-# stays gcc-direct), so there's nothing to guard against there.
+# stays gcc-direct), so there's nothing to guard against there. Shared
+# with Paraview/paraview6(-osmesa)-tar.spec via vis-apps.inc instead of a
+# hand-copied case statement. Sets $VISAPPS_COMPILER /
+# $VISAPPS_COMPILER_ISLOADED_CHECK.
 TACC_SYSTEM=%{tacc_system}
-case $TACC_SYSTEM in
-  frontera)  QT6_COMPILER="gcc/13.2.0"; QT6_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
-  ls6)       QT6_COMPILER="gcc/13.2.0"; QT6_ISLOADED_CHECK='isloaded("gcc/13.2.0") or isloaded("intel/24.1")' ;;
-  stampede3) QT6_COMPILER="gcc/13.2.0"; QT6_ISLOADED_CHECK='isloaded("gcc/13.2.0") or isloaded("intel/26.0")' ;;
-  vista)     QT6_COMPILER="gcc/13.2.0"; QT6_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
-esac
+%include vis-apps.inc
 
 cat > $RPM_BUILD_ROOT/%{MODULE_DIR}/%{MODULE_FILENAME} << EOF
 
@@ -304,7 +302,7 @@ setenv("TACC_%{MODULE_VAR}_DEBUG","1")
 -- libQt6Core.so.6: libssp.so.0 is completely absent system-wide, and the
 -- system's own libstdc++.so.6/libgcc_s.so.1 exist but are too old
 -- (GLIBCXX_3.4.30/GCC_12.0.0 not found) -- this genuinely needs
--- $QT6_COMPILER loaded, not just at build time.
+-- $VISAPPS_COMPILER loaded, not just at build time.
 --
 -- Guarded, not unconditional (2026-08-15): TACC compiler modules are
 -- mutually exclusive via family("compiler"), so an unconditional load()
@@ -312,12 +310,18 @@ setenv("TACC_%{MODULE_VAR}_DEBUG","1")
 -- compiler rather than add to it -- exactly the situation VisIt on
 -- ls6/stampede3 runs under, since it load()s its own Intel compiler
 -- before load()ing this module. Confirmed directly that those Intel
--- compilers already carry $QT6_COMPILER's own lib dirs on
+-- compilers already carry $VISAPPS_COMPILER's own lib dirs on
 -- LD_LIBRARY_PATH internally, so no separate load is needed when one of
--- them is already active -- only load $QT6_COMPILER when neither it nor
--- a known-compatible alternative is already loaded.
-if not ($QT6_ISLOADED_CHECK) then
-    load("$QT6_COMPILER")
+-- them is already active -- only load $VISAPPS_COMPILER when neither it
+-- nor a known-compatible alternative is already loaded.
+--
+-- depends_on(), not load() (2026-09-23): load() always unloads its target
+-- when qt6 itself is unloaded, even if the target was independently
+-- loaded before qt6 ever ran -- Lmod doesn't reference-count load().
+-- depends_on() does: it only unloads what it actually loaded on qt6's
+-- behalf, leaving anything you loaded yourself alone.
+if not ($VISAPPS_COMPILER_ISLOADED_CHECK) then
+    depends_on("$VISAPPS_COMPILER")
 end
 
 -- Create environment variables.
