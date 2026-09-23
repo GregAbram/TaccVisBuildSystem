@@ -1,0 +1,442 @@
+#!/bin/bash
+# mesagl.bld — private Mesa 26.2.1 (GLX + llvmpipe + OSMesa) + LLVM 22.1.8
+# for Frontera.
+#
+# Why this exists: Frontera has no real 3D GPU (Matrox G200eW3, 2D console
+# only). GLX-linked VTK/ParaView binaries fall back to the base-OS software
+# Mesa, which is capped below the OpenGL 3.2 core / GLSL 150 context VTK's
+# OpenGL2 backend needs ("GLSL 1.50 is not supported"). TACC's own site
+# `swr` module (/opt/apps/swr/) doesn't fix this reliably (its launcher
+# only sets GALLIUM_DRIVER=swr, which this node's glvnd-based Mesa stack
+# doesn't honor -- falls through to the same broken DRI/swrast path).
+#
+# NOT following VisIt's own private-Mesa recipe (build_visit --mesagl,
+# Mesa 17.3.9 + LLVM 6.0.1 + OpenSWR, 8 source patches) -- decided against
+# it 2026-09-03: ls6/stampede3/vista don't run any private Mesa/swr
+# workaround at all, since their system Mesa (Rocky 8/9-era) already
+# clears GLSL 1.50 on its own. Frontera's actual problem is just an
+# ancient RHEL7-era system Mesa, not a missing OpenSWR specifically -- so
+# this builds a current, latest-stable Mesa (llvmpipe, Mesa's standard
+# LLVM-JIT'd software rasterizer, same role OpenSWR played, no separate
+# exotic driver) instead, matching what the other three systems already
+# get for free from their own OS. Meson-based (not autotools -- current
+# Mesa dropped the old build system entirely), no patches needed (unlike
+# 17.3.9, a current Mesa release builds cleanly against a current
+# toolchain by design).
+#
+# Usage: bash mesagl.bld 2>&1 | tee bld.out
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SYSTEM=frontera
+TREE="$(cd "$HERE/.." && pwd)"          # MesaGL/
+SOURCES="$TREE/sources"
+BUILD="$TREE/build/$SYSTEM"
+INSTALLDIR="$BUILD/mesagl-install"
+
+source "$HERE/frontera.env"
+[[ "${BASH_SOURCE[0]}" == "${0}" ]] && set -euo pipefail
+
+# ── Stage 0 — build our own Python, then bootstrap a modern meson in a
+# private venv using it ──────────────────────────────────────────────────
+# Mesa 26.x is meson-only and needs meson>=1.4, and (as of 26.1 -- 26.0
+# and earlier only needed >=3.9, checked directly against each release's
+# own meson.build, not assumed) Mesa's own build itself needs Python
+# >=3.10 for its mako-based shader/driver code generation. Neither of
+# those Python interpreters ever gets linked into the resulting .so
+# files -- purely a build-time tool requirement.
+#
+# Frontera's system meson (pip-installed under the broken default
+# /usr/bin/python3, RHEL7 stock 3.6.8) caps out at 0.61.5 -- too old
+# regardless. Tried Frontera's site python3 modules first (2026-09-04):
+# none are reachable under this repo's usual gcc/13.2.0 at all (same
+# class of issue as VTK/NOTES.md's "Python -- Frontera is a real
+# problem" section), and even after finding the right hierarchy unlock
+# (gcc/9.1.0 + impi/19.0.9 -> python3/3.9.2, the newest available there),
+# that's still short of the 3.10 Mesa itself needs -- and confirmed live
+# that swapping to gcc/13.2.0 afterward doesn't work either way: Lmod's
+# own compiler-family swap marks python3/3.9.2 "Inactive" as a side
+# effect of loading a different gcc, breaking the venv's python3 (its
+# binary dynamically links against libpython*.so.1.0 at every
+# invocation, not just venv-creation time) the same way an explicit
+# purge did.
+#
+# Building our own Python sidesteps all of that: we control which
+# compiler builds it, so there's no reason not to use gcc/13.2.0 (this
+# repo's usual one, already loaded via frontera.env above) for the whole
+# build, no swap ever needed. Both scoped to this build tree (build.sh -c
+# blows both away along with the rest of build/), not `pip install
+# --user` / any site module -- doesn't touch the build user's own
+# ~/.local environment or depend on Frontera's own module tree offering
+# anything newer than 3.9.
+mkdir -p "$BUILD"
+
+# OpenSSL's own Configure is Perl-based and needs IPC::Cmd -- confirmed
+# live it's genuinely missing on Frontera (RHEL7 splits it into a
+# separate perl-IPC-Cmd package, which isn't installed, and installing
+# system RPMs needs root this account doesn't have: `rpm -q
+# perl-IPC-Cmd` -> "package perl-IPC-Cmd is not installed"). Same
+# "vendor our own rather than depend on system/site state we don't
+# control" reasoning as OpenSSL/Python themselves -- bootstrapping
+# cpanminus (a single self-contained Perl script, no install step of its
+# own needed) to fetch just this one module (plus whatever it own
+# transitive deps resolve to) into a directory scoped to this build tree.
+PERL_LOCAL_LIB="$BUILD/perl-modules"
+if [[ ! -d "$PERL_LOCAL_LIB/lib/perl5/IPC" ]]; then
+    echo "[mesagl.bld] Fetching IPC::Cmd (missing system Perl module, needed by OpenSSL's Configure)..."
+    mkdir -p "$PERL_LOCAL_LIB"
+    curl -fsSL https://cpanmin.us | perl - -l "$PERL_LOCAL_LIB" IPC::Cmd
+fi
+export PERL5LIB="$PERL_LOCAL_LIB/lib/perl5${PERL5LIB:+:$PERL5LIB}"
+
+# Frontera's system OpenSSL is 1.0.2k (confirmed via openssl version) --
+# too old for Python 3.12's _ssl module (needs >=1.1.1). configure doesn't
+# fail when this happens, it silently skips building _ssl -- which then
+# breaks pip's own HTTPS access to PyPI entirely ("SSL module is not
+# available", confirmed live). Same "build our own modern one rather than
+# fight Frontera's old system libs" reasoning as Python itself -- OpenSSL
+# builds fast (minutes), so this isn't a meaningful extra cost.
+OPENSSL_VERSION="3.4.0"
+OPENSSL_SRC_DIR="$SOURCES/openssl-${OPENSSL_VERSION}"
+OPENSSL_INSTALL="$BUILD/openssl-install"
+
+if [[ ! -e "$OPENSSL_INSTALL/lib64/libssl.so" && ! -e "$OPENSSL_INSTALL/lib/libssl.so" ]]; then
+    echo "[mesagl.bld] Building OpenSSL $OPENSSL_VERSION from source..."
+    [[ -f "$SOURCES/openssl-${OPENSSL_VERSION}.tar.gz" ]] || {
+        echo "[mesagl.bld] ERROR: OpenSSL source not found — run setup_deps.sh first"
+        exit 1
+    }
+    [[ -d "$OPENSSL_SRC_DIR" ]] || tar -C "$SOURCES" -xf "$SOURCES/openssl-${OPENSSL_VERSION}.tar.gz"
+
+    OPENSSL_BUILD="$BUILD/openssl-build"
+    rm -rf "$OPENSSL_BUILD"
+    cp -a "$OPENSSL_SRC_DIR" "$OPENSSL_BUILD"
+    cd "$OPENSSL_BUILD"
+
+    ./config --prefix="$OPENSSL_INSTALL" --openssldir="$OPENSSL_INSTALL/ssl" shared
+    make -j16
+    # install_sw (not plain install) -- skips docs/man pages, just the
+    # software itself (headers + libs), faster and avoids doc-generation
+    # tooling this build tree doesn't need.
+    make install_sw
+    cd "$BUILD"
+else
+    echo "[mesagl.bld] OpenSSL $OPENSSL_VERSION already installed — skipping"
+fi
+
+# OpenSSL's own shared libs (libssl.so/libcrypto.so) need to be on
+# LD_LIBRARY_PATH for the rest of this script -- Python's _ssl/_hashlib
+# extension modules dynamically link against them, at build-configure
+# time (below) and every time `import ssl` runs afterward (i.e. every
+# pip invocation). OpenSSL's own build picks lib64 or lib depending on
+# platform; adding both covers either without needing to detect which.
+export LD_LIBRARY_PATH="$OPENSSL_INSTALL/lib64:$OPENSSL_INSTALL/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+PYTHON_VERSION="3.12.8"
+PYTHON_SRC_DIR="$SOURCES/Python-${PYTHON_VERSION}"
+PYTHON_INSTALL="$BUILD/python-install"
+
+if [[ ! -x "$PYTHON_INSTALL/bin/python3" ]]; then
+    echo "[mesagl.bld] Building Python $PYTHON_VERSION from source (build-time tool only, not linked into anything)..."
+    [[ -f "$SOURCES/Python-${PYTHON_VERSION}.tar.xz" ]] || {
+        echo "[mesagl.bld] ERROR: Python source not found — run setup_deps.sh first"
+        exit 1
+    }
+    [[ -d "$PYTHON_SRC_DIR" ]] || tar -C "$SOURCES" -xf "$SOURCES/Python-${PYTHON_VERSION}.tar.xz"
+
+    PYTHON_BUILD="$BUILD/python-build"
+    rm -rf "$PYTHON_BUILD"
+    mkdir -p "$PYTHON_BUILD"
+    cd "$PYTHON_BUILD"
+
+    # No --enable-optimizations (PGO) -- meaningfully slower to build for
+    # zero benefit here, this Python only ever runs meson/mako/pip, not
+    # anything performance-sensitive. No --enable-shared either
+    # (deliberately -- CPython's default): this python3 binary ends up
+    # statically linked, with libpython's code built directly into it
+    # rather than a separate libpython3.12.so.1.0 -- categorically avoids
+    # the whole class of problem the earlier site-module approach hit
+    # (a dynamically-linked libpython going out of scope the moment the
+    # providing module's own LD_LIBRARY_PATH contribution disappears,
+    # whether via an explicit purge or Lmod's own hierarchy
+    # deactivation). Nothing to keep loaded/alive for this venv's python3
+    # to keep working, ever, regardless of what else changes later in the
+    # script or in a later re-run.
+    # --with-openssl=DIR alone only checks DIR/lib for the actual
+    # libraries -- confirmed live it's not enough on its own here, same
+    # lib-vs-lib64 ambiguity that's bitten this build before (the swr
+    # module, Mesa's own --libdir flag). Explicit LDFLAGS/CPPFLAGS
+    # covering both possible locations, supplementing --with-openssl
+    # rather than replacing it.
+    "$PYTHON_SRC_DIR/configure" \
+      --prefix="$PYTHON_INSTALL" \
+      --with-openssl="$OPENSSL_INSTALL" \
+      CC="$CC" CXX="$CXX" \
+      CPPFLAGS="-I$OPENSSL_INSTALL/include" \
+      LDFLAGS="-L$OPENSSL_INSTALL/lib64 -L$OPENSSL_INSTALL/lib"
+    make -j16
+    make install
+    cd "$BUILD"
+else
+    echo "[mesagl.bld] Python $PYTHON_VERSION already installed — skipping"
+fi
+
+# libxshmfence -- meson.build pulls it in for the x11 platform loader
+# code even with dri3 off (confirmed live: "Dependency "xshmfence" not
+# found (tried pkg-config and cmake)"). Not a system RPM this account can
+# install (no root); tiny X.org lib, builds in seconds via autotools. Same
+# "vendor our own rather than depend on system state we don't control"
+# reasoning as OpenSSL/Python/IPC::Cmd above.
+XSHMFENCE_VERSION="1.3.2"
+XSHMFENCE_SRC_DIR="$SOURCES/libxshmfence-${XSHMFENCE_VERSION}"
+XSHMFENCE_INSTALL="$BUILD/xshmfence-install"
+
+if [[ ! -e "$XSHMFENCE_INSTALL/lib/pkgconfig/xshmfence.pc" && ! -e "$XSHMFENCE_INSTALL/lib64/pkgconfig/xshmfence.pc" ]]; then
+    echo "[mesagl.bld] Building libxshmfence $XSHMFENCE_VERSION from source..."
+    [[ -f "$SOURCES/libxshmfence-${XSHMFENCE_VERSION}.tar.xz" ]] || {
+        echo "[mesagl.bld] ERROR: libxshmfence source not found — run setup_deps.sh first"
+        exit 1
+    }
+    [[ -d "$XSHMFENCE_SRC_DIR" ]] || tar -C "$SOURCES" -xf "$SOURCES/libxshmfence-${XSHMFENCE_VERSION}.tar.xz"
+
+    XSHMFENCE_BUILD="$BUILD/xshmfence-build"
+    rm -rf "$XSHMFENCE_BUILD"
+    cp -a "$XSHMFENCE_SRC_DIR" "$XSHMFENCE_BUILD"
+    cd "$XSHMFENCE_BUILD"
+
+    ./configure --prefix="$XSHMFENCE_INSTALL" --disable-static
+    make -j16
+    make install
+    cd "$BUILD"
+else
+    echo "[mesagl.bld] libxshmfence $XSHMFENCE_VERSION already installed — skipping"
+fi
+
+export PKG_CONFIG_PATH="$XSHMFENCE_INSTALL/lib/pkgconfig:$XSHMFENCE_INSTALL/lib64/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+export LD_LIBRARY_PATH="$XSHMFENCE_INSTALL/lib:$XSHMFENCE_INSTALL/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+MESON_VENV="$BUILD/meson-venv"
+MESON_MIN="1.4"
+_meson_ok() {
+    [[ -x "$MESON_VENV/bin/meson" ]] || return 1
+    local ver; ver="$("$MESON_VENV/bin/meson" --version 2>/dev/null)"
+    [[ -n "$ver" ]] && printf '%s\n%s\n' "$MESON_MIN" "$ver" | sort -C -V
+}
+if ! _meson_ok; then
+    echo "[mesagl.bld] Bootstrapping meson>=$MESON_MIN in a private venv..."
+    rm -rf "$MESON_VENV"
+    "$PYTHON_INSTALL/bin/python3" -m venv "$MESON_VENV"
+    "$MESON_VENV/bin/pip" install --upgrade pip
+    "$MESON_VENV/bin/pip" install "meson>=$MESON_MIN" ninja
+fi
+
+# Outside the _meson_ok-gated block, deliberately -- same "must still run
+# on a re-run where the venv already exists and the block above gets
+# skipped" reasoning as the module-load fix earlier. Mesa's meson.build
+# needs a handful of extra Python packages beyond meson/ninja themselves,
+# none installed by default in a bare venv:
+#   - packaging: Python 3.12 removed distutils entirely (deprecated since
+#     3.10); Mesa falls back to checking for this instead -- confirmed
+#     live ("One of Python (3.x) packaging or distutils module is
+#     required").
+#   - mako (>=0.8.0): Mesa's own shader/driver code generation templating
+#     engine -- confirmed live ("Python (3.x) mako module >= 0.8.0
+#     required to build mesa").
+#   - PyYAML: seen referenced in Mesa's own build requirements elsewhere
+#     (a "Python (3.x) yaml module (PyYAML) required" error is a known
+#     one for some configurations) -- added proactively here rather than
+#     waiting to hit it as a third one-at-a-time round trip; harmless if
+#     genuinely not needed for this particular configuration.
+for _pkg in packaging mako PyYAML; do
+    "$MESON_VENV/bin/pip" show "$_pkg" >/dev/null 2>&1 || "$MESON_VENV/bin/pip" install "$_pkg"
+done
+
+export PATH="$MESON_VENV/bin:$PATH"
+
+LLVM_VERSION="22.1.8"
+MESA_VERSION="26.2.1"
+
+LLVM_SRC_DIR="$SOURCES/llvm-project-${LLVM_VERSION}.src"
+MESA_SRC_DIR="$SOURCES/mesa-${MESA_VERSION}"
+
+[[ -f "$SOURCES/llvm-project-${LLVM_VERSION}.src.tar.xz" ]] || {
+    echo "[mesagl.bld] ERROR: sources not found — run setup_deps.sh first"
+    exit 1
+}
+
+command -v meson >/dev/null 2>&1 || {
+    echo "[mesagl.bld] ERROR: meson not found -- venv bootstrap above should"
+    echo "              have put it on PATH. Check the venv directly:"
+    echo "              $MESON_VENV/bin/meson --version"
+    exit 1
+}
+
+mkdir -p "$BUILD"
+
+# ════════════════════════════════════════════════════════════════════════
+# Stage 1 — LLVM 22.1.8 (llvm-project monorepo -- llvm/ and clang/ both in
+# the one tarball, unlike the old separate-tarball 6.0.1-era layout). Same
+# overall CMake shape as the old recipe (static libs + one combined
+# libLLVM dylib, X86 only, docs/examples/tests/utils off, minimal clang
+# tool set -- just need libclang for Mesa's own llvm-config-based
+# detection), just pointed at the monorepo's llvm/ subdirectory.
+# ════════════════════════════════════════════════════════════════════════
+LLVM_INSTALL="$INSTALLDIR/llvm/$LLVM_VERSION"
+
+if [[ ! -f "$LLVM_INSTALL/lib/cmake/llvm/LLVMConfig.cmake" ]]; then
+    echo "[mesagl.bld] === Building LLVM $LLVM_VERSION ==="
+
+    [[ -d "$LLVM_SRC_DIR" ]] || tar -C "$SOURCES" -xf "$SOURCES/llvm-project-${LLVM_VERSION}.src.tar.xz"
+
+    LLVM_BUILD="$BUILD/llvm-build"
+    mkdir -p "$LLVM_BUILD"
+    cd "$LLVM_BUILD"
+    rm -f CMakeCache.txt
+
+    cmake "$LLVM_SRC_DIR/llvm" \
+      -DCMAKE_INSTALL_PREFIX="$LLVM_INSTALL" \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+      -DBUILD_SHARED_LIBS=OFF \
+      -DCMAKE_CXX_COMPILER="$CXX" \
+      -DCMAKE_C_COMPILER="$CC" \
+      -DLLVM_TARGETS_TO_BUILD=X86 \
+      -DLLVM_ENABLE_RTTI=ON \
+      -DLLVM_BUILD_LLVM_DYLIB=ON \
+      -DLLVM_INCLUDE_DOCS=OFF \
+      -DLLVM_INCLUDE_EXAMPLES=OFF \
+      -DLLVM_INCLUDE_TESTS=OFF \
+      -DLLVM_INCLUDE_UTILS=OFF \
+      -DLLVM_ENABLE_PROJECTS=clang \
+      -DCLANG_TOOL_LIBCLANG_BUILD=ON \
+      -DCLANG_BUILD_TOOLS=OFF
+
+    ninja -j16 2>/dev/null || make -j16
+    ninja install 2>/dev/null || make install
+    cd "$BUILD"
+else
+    echo "[mesagl.bld] LLVM $LLVM_VERSION already installed — skipping"
+fi
+
+# ════════════════════════════════════════════════════════════════════════
+# Stage 2 — Mesa 26.2.1 (meson). GLX via the xlib winsys (no DRI at all).
+# Two flags corrected live against this actual 26.2.1 release rather than
+# older/third-party docs found via web search beforehand:
+#   - glx: tried "gallium-xlib" first (an older Mesa combination for
+#     hardware-less software rendering, documented in a real X2Go project
+#     workaround note for the identical problem) -- meson rejected it
+#     outright, only auto/disabled/dri/xlib are valid now. Plain "xlib"
+#     (no real GPU/DRI needed) is what's left for this use case.
+#   - gallium-drivers: tried "swrast" first (the older umbrella name,
+#     disambiguated via a separate llvm=enabled/disabled flag) -- also
+#     rejected; current Mesa has split this into standalone "llvmpipe" and
+#     "softpipe" choices instead. Using "llvmpipe" directly (the LLVM-JIT'd
+#     rasterizer, not the older non-JIT softpipe).
+# No OSMesa (2026-09-04): originally planned to also build the OSMesa API
+# so this same install could eventually cover what vtk-osmesa/paraview-osmesa
+# need (VTK/NOTES.md item 5's role, currently filled by VisIt's own
+# private Mesa) -- dropped instead of chasing down whatever this option
+# got renamed to (the old boolean -Dosmesa=true meson option doesn't
+# exist in this release's meson.options at all -- meson_options.txt
+# itself was also renamed to meson.options in newer Meson). Not needed
+# for MesaGL's actual purpose here (GLX+llvmpipe for mesagl);
+# switching vtk-osmesa/paraview-osmesa to this build is still an
+# unstarted follow-up, so there's nothing depending on it yet.
+# shared-llvm=disabled matches Stage 1's static LLVM build above.
+# llvm=enabled kept as-is alongside gallium-drivers=llvmpipe -- harmless
+# either way, not confirmed whether it's still meaningful or just
+# vestigial now that llvmpipe is its own explicit driver choice.
+#
+# No dri3 flag (2026-09-04): confirmed via this release's own full
+# meson.options option listing (not just the error message this time) --
+# "dri3" genuinely isn't a valid option name anymore at all, unlike the
+# earlier fixes above which were value/renaming issues on options that
+# still existed. Makes sense: DRI3 only matters for the "dri" glx backend,
+# and this build uses glx=xlib instead -- irrelevant here either way.
+# ════════════════════════════════════════════════════════════════════════
+MESA_INSTALL="$INSTALLDIR/mesa/$MESA_VERSION"
+
+if [[ ! -e "$MESA_INSTALL/lib/libGL.so.1" ]]; then
+    echo "[mesagl.bld] === Building Mesa $MESA_VERSION ==="
+
+    [[ -d "$MESA_SRC_DIR" ]] || tar -C "$SOURCES" -xf "$SOURCES/mesa-${MESA_VERSION}.tar.xz"
+    cd "$MESA_SRC_DIR"
+
+    MESA_BUILD="$BUILD/mesa-build"
+    rm -rf "$MESA_BUILD"
+
+    PATH="$LLVM_INSTALL/bin:$PATH" meson setup "$MESA_BUILD" \
+      --prefix="$MESA_INSTALL" \
+      --libdir=lib \
+      --buildtype=release \
+      -Dplatforms=x11 \
+      -Dglx=xlib \
+      -Dgallium-drivers=llvmpipe \
+      -Dllvm=enabled \
+      -Dshared-llvm=disabled \
+      -Degl=disabled \
+      -Dgbm=disabled \
+      -Dgles1=disabled \
+      -Dgles2=disabled \
+      -Dvulkan-drivers=
+
+    echo "[mesagl.bld] Building Mesa..."
+    ninja -C "$MESA_BUILD" -j16
+    ninja -C "$MESA_BUILD" install
+    cd "$BUILD"
+else
+    echo "[mesagl.bld] Mesa $MESA_VERSION already installed — skipping"
+fi
+
+# ════════════════════════════════════════════════════════════════════════
+# mesagl — generic LD_PRELOAD launcher wrapper, generated into the
+# install tree the same way pv-swr is generated in
+# ../../Paraview/frontera/paraview/pv.bld. Named after the package
+# (MesaGL), not "swr" -- this build uses llvmpipe, not OpenSWR, so a
+# swr-named wrapper would misdescribe what it actually loads. Same role
+# as pv-swr (force a real software GL implementation via global symbol
+# interposition instead of relying on glvnd's broken driver discovery),
+# different engine underneath. Self-relocating (resolves its own package
+# root via $0, not a baked absolute path or an env var).
+# ════════════════════════════════════════════════════════════════════════
+mkdir -p "$INSTALLDIR/bin"
+cat > "$INSTALLDIR/bin/mesagl" <<WRAPEOF
+#!/bin/bash
+# mesagl — LD_PRELOAD launcher wrapper for MesaGL's own private,
+# llvmpipe-backed libGL.so.1. Frontera has no real GPU (Matrox G200eW3, 2D
+# console only); GLX-linked binaries need this to get real OpenGL 3.2/
+# GLSL 150+ support instead of the base-OS software Mesa's much older cap.
+#
+# Usage: mesagl <binary> [args...]   e.g. mesagl ./cone_test
+#
+# Uses LD_PRELOAD, not just LD_LIBRARY_PATH -- confirmed 2026-09-03 that
+# LD_LIBRARY_PATH alone isn't reliable here (tried directly against
+# qt6-vtk's cone_test): something else in the process's own dependency
+# chain can still resolve the system's broken libGL.so.1 through a
+# different path than a plain LD_LIBRARY_PATH search predicts. LD_PRELOAD
+# forces global ELF symbol interposition instead -- this build's
+# libGL.so.1 wins for every GL/GLX call in the process regardless of what
+# else loads. Same reasoning as Paraview/frontera/paraview/pv.bld's
+# pv-swr, generalized beyond just ParaView.
+#
+# Generated by mesagl.bld -- do not hand-edit, rerun mesagl.bld instead.
+if [[ \$# -eq 0 ]]; then
+    echo "Usage: \$(basename "\$0") <binary> [args...]" >&2
+    exit 1
+fi
+PKGROOT="\$(cd "\$(dirname "\$0")/.." && pwd)"
+MESA_LIB="\$PKGROOT/mesa/${MESA_VERSION}/lib"
+if [[ ! -e "\$MESA_LIB/libGL.so.1" ]]; then
+    echo "mesagl: ERROR: \$MESA_LIB/libGL.so.1 not found -- unexpected MesaGL install layout" >&2
+    exit 1
+fi
+BIN="\$1"; shift
+[[ -x "\$(dirname "\$0")/\$BIN" ]] && BIN="\$(dirname "\$0")/\$BIN"
+exec env LD_PRELOAD="\$MESA_LIB/libGL.so.1:\${LD_PRELOAD:-}" "\$BIN" "\$@"
+WRAPEOF
+chmod +x "$INSTALLDIR/bin/mesagl"
+
+echo ""
+echo "[mesagl.bld] Done. Install tree: $INSTALLDIR"
+echo "             LLVM:  $LLVM_INSTALL"
+echo "             Mesa:  $MESA_INSTALL"
+echo "             Try:   $INSTALLDIR/bin/mesagl <some GLX binary>"

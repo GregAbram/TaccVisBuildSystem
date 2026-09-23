@@ -242,10 +242,50 @@ fi
 # ── Build ──────────────────────────────────────────────────────────────────────
 mkdir -p "$INSTALL" "$LOGDIR"
 
-# CPack unconditionally installs xcbglintegrations/ even when Qt didn't build it.
-# Pre-creating an empty dir prevents packaging failure.
-QT_PLUGINS="$BUILD/visit/third_party/qt/6.4.2/${PYTHON_BIN_ARCH}/plugins"
-mkdir -p "${QT_PLUGINS}/xcbglintegrations"
+# Use the promoted, verified-working Qt6 build (see TaccVisBuildSystem/Qt6/)
+# instead of letting build_visit build its own private Qt 6.4.2. Ported from
+# stampede3/visit.bld (confirmed working end-to-end there; ls6 got the same
+# port). Vista previously worked around this same underlying problem with a
+# narrower band-aid (pre-creating an empty xcbglintegrations/ dir so CPack
+# wouldn't fail packaging a Qt install that never actually built its xcb
+# plugin) instead of fixing the root cause -- removed that band-aid here
+# since it's unnecessary once Qt is never privately built at all (confirmed
+# 2026-09-03: cone_test renders fine against the promoted Qt6 module on
+# vista, so libqxcb.so genuinely works there -- the private build_visit Qt
+# 6.4.2 build was the one failing to produce it, not the promoted one).
+#
+# VisIt only consumes Qt through a single CMake variable, VISIT_QT_DIR, which
+# bv_qt.sh always points at $BUILD/third_party/qt/<QT_VERSION>/$VISITARCH. By
+# symlinking that exact path at the promoted Qt6 install, bv_qt_build's own
+# checks (check_if_installed + modules/Tools.json + modules/Svg.json) see a
+# complete install and skip building Qt entirely — VTK/VisIt then configure
+# directly against the promoted, known-good Qt (6.8.3, has libqxcb.so).
+# Version differs from the 6.4.2 build_visit expects, but nothing else in
+# this script depends on that version number.
+QT_ARCH_DIR="$BUILD/third_party/qt/6.4.2/${PYTHON_BIN_ARCH}"
+QT6_PROMOTED="$TREE/../Qt6/build/vista/qt6"
+[[ -f "$QT6_PROMOTED/modules/Tools.json" && -f "$QT6_PROMOTED/modules/Svg.json" ]] || {
+    echo "[visit.bld] ERROR: promoted Qt6 not found/incomplete at $QT6_PROMOTED"
+    echo "[visit.bld]        (expected modules/Tools.json and modules/Svg.json)"
+    echo "[visit.bld]        run 'bash build.sh qt6' at the TaccVisBuildSystem root first"
+    exit 1
+}
+mkdir -p "$(dirname "$QT_ARCH_DIR")"
+# Relative, not absolute -- Visit/ and Qt6/ are always siblings under the
+# same TaccVisBuildSystem checkout, so a relative symlink survives the
+# whole tree being moved to a new location without needing a rebuild to
+# repair it (unlike an absolute target, which would dangle).
+QT6_PROMOTED_REL="$(realpath --relative-to="$(dirname "$QT_ARCH_DIR")" "$QT6_PROMOTED")"
+if [[ -L "$QT_ARCH_DIR" && "$(readlink "$QT_ARCH_DIR")" == "$QT6_PROMOTED_REL" ]]; then
+    echo "[visit.bld] $QT_ARCH_DIR already symlinked to promoted Qt6."
+else
+    if [[ -e "$QT_ARCH_DIR" || -L "$QT_ARCH_DIR" ]]; then
+        echo "[visit.bld] Removing stale $QT_ARCH_DIR (private build_visit Qt build, or a dangling/outdated symlink)"
+        rm -rf "$QT_ARCH_DIR"
+    fi
+    ln -s "$QT6_PROMOTED_REL" "$QT_ARCH_DIR"
+    echo "[visit.bld] Symlinked $QT_ARCH_DIR -> $QT6_PROMOTED_REL"
+fi
 
 BUILD_VISIT="$BUILD/src/src/tools/dev/scripts/build_visit"
 [[ -f "$BUILD_VISIT" ]] || { echo "[visit.bld] ERROR: build_visit not found at $BUILD_VISIT"; exit 1; }

@@ -231,6 +231,24 @@ esac
 QT_FONTDIR="/usr/share/fonts/dejavu-sans-fonts"
 [ "$TACC_SYSTEM" = "frontera" ] && QT_FONTDIR="/usr/share/fonts/dejavu"
 
+# mesagl module needed on Frontera only -- Frontera has no real 3D GPU,
+# and the site `swr` module's own GALLIUM_DRIVER=swr mechanism doesn't
+# work on this node's glvnd-based Mesa stack. pvserver hits the identical
+# GLX issue paraview/pvpython/pvbatch do, despite launching here via the
+# paraview-osmesa module -- confirmed live against a real Frontera
+# parallel-engine launch. MesaGL's own `mesagl` wrapper (project-owned
+# Mesa 26.2.1/llvmpipe, see ../MesaGL/README.md) replaces the old
+# pv-swr/site-swr-module approach (2026-09-04) -- `mesagl` resolves
+# `pvserver` via PATH itself (paraview-osmesa's own module load below
+# already put it there), so no relative-path trick is needed the way
+# pv-swr's own bin/-sibling resolution required.
+MESAGL_LOAD=""
+PVSERVER_CMD="pvserver"
+if [ "$TACC_SYSTEM" = "frontera" ]; then
+  MESAGL_LOAD="module load mesagl > /dev/null 2>&1"
+  PVSERVER_CMD="mesagl pvserver"
+fi
+
 cat > $RPM_BUILD_ROOT/%{INSTALL_DIR}/bin/pv-parallel-startup << EOF
 #! /bin/bash
 # Confirmed 2026-07-28 against a real launch on Stampede3: paraview-osmesa's
@@ -242,7 +260,8 @@ cat > $RPM_BUILD_ROOT/%{INSTALL_DIR}/bin/pv-parallel-startup << EOF
 module unload paraview > /dev/null 2>&1
 module load $MPI_MODULE > /dev/null 2>&1
 module load paraview-osmesa > /dev/null 2>&1
-ibrun pvserver > /dev/null 2>&1
+$MESAGL_LOAD
+ibrun $PVSERVER_CMD > /dev/null 2>&1
 EOF
 chmod a+rx  $RPM_BUILD_ROOT/%{INSTALL_DIR}/bin/pv-parallel-startup
 

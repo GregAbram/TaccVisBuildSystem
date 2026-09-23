@@ -50,19 +50,31 @@ status_vtk() {
     fi
 }
 
+status_mesagl() {
+    echo ""
+    echo "== MesaGL (Frontera only) =="
+    if [[ -f "$HERE/MesaGL/status.sh" ]]; then
+        (cd "$HERE/MesaGL" && bash status.sh)
+    else
+        echo "  ERROR: MesaGL/status.sh not found"
+    fi
+}
+
 case "$APP" in
     qt6)      status_qt6 ;;
     paraview) status_paraview ;;
     visit)    status_visit ;;
     vtk)      status_vtk ;;
+    mesagl)   status_mesagl ;;
     all)
         status_qt6
         status_paraview
         status_visit
         status_vtk
+        status_mesagl
         ;;
     *)
-        echo "Usage: $0 [qt6|paraview|visit|vtk|all]"
+        echo "Usage: $0 [qt6|paraview|visit|vtk|mesagl|all]"
         exit 1
         ;;
 esac

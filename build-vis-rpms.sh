@@ -18,7 +18,7 @@
 # real SPECS dir copy.
 #
 # Usage:
-#   bash build-vis-rpms.sh [vtk|paraview|visit|qt6|all]
+#   bash build-vis-rpms.sh [vtk|paraview|visit|qt6|mesagl|all]
 #   RELEASE_NUM=42 bash build-vis-rpms.sh          # override default Release: 0
 #   SYSTEM=ls6 bash build-vis-rpms.sh              # override hostname detection
 set -uo pipefail
@@ -166,20 +166,33 @@ build_qt6() {
     # them). See qt6-tar.spec's own comment and package.sh's matching fix.
     build_one qt6-tar.spec "qt6-${SYSTEM}.tar.gz"
 }
+build_mesagl() {
+    echo "[build-vis-rpms] === MesaGL ($SYSTEM) ==="
+    # Same reasoning as build_qt6 above: mesagl-tar.spec deliberately
+    # doesn't %include compiler-defines.inc either (needs to be reachable
+    # regardless of which compiler the *consuming* binary was built with),
+    # so no COMPILER_DEFINE here — passing it would silently define
+    # comp_fam_ver anyway via --define, undoing that. No MPI-linked variant.
+    build_one mesagl-tar.spec "mesagl-${SYSTEM}.tar.gz"
+}
 
 case "$APP" in
     vtk)      build_vtk ;;
     paraview) build_paraview ;;
     visit)    build_visit ;;
     qt6)      build_qt6 ;;
+    mesagl)   build_mesagl ;;
     all)
         build_vtk
         build_paraview
         build_visit
         build_qt6
+        # MesaGL is Frontera-only -- only build it there, same reasoning as
+        # top-level build.sh's "all" path.
+        [[ "$SYSTEM" == "frontera" ]] && build_mesagl
         ;;
     *)
-        echo "Usage: $0 [vtk|paraview|visit|qt6|all]"
+        echo "Usage: $0 [vtk|paraview|visit|qt6|mesagl|all]"
         exit 1
         ;;
 esac

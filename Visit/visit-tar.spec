@@ -120,13 +120,35 @@ Group: System Environment/Base
 # Paraview/paraview6-tar.spec: switched from bundling (rpm2cpio-extracted,
 # zero-RPATH copies -- the actual trigger for a whole session's worth of
 # patchelf alignment-corruption debugging on ls6) to Requires: on the
-# target system's own packages. prep_for_rpm.sh no longer copies these in.
+# target system's own packages. This comment claimed "prep_for_rpm.sh no
+# longer copies these in" for a long time before that was actually true --
+# only libQt6*.so* was ever stripped there; the full xcb/xkbcommon family
+# (base libxcb + every xcb-* extension lib it bundles, plain xcb-util, and
+# plain libxkbcommon) rode along uncorrected and kept hitting the same
+# corruption bug. Actually fixed 2026-08-19, plus the two Requires: below
+# that were missing even for what WAS already declared as system-provided.
 Requires: xcb-util-cursor
 Requires: xcb-util-image
 Requires: xcb-util-keysyms
 Requires: xcb-util-renderutil
 Requires: xcb-util-wm
+Requires: xcb-util
+Requires: libxcb
+Requires: libxkbcommon
 Requires: libxkbcommon-x11
+# ICU (libicui18n/libicuuc/libicudata) -- identical bug, identical fix.
+# Confirmed live 2026-08-19 on ls6: the bundled copies hit the same
+# patchelf $ORIGIN-backfill alignment corruption as the xcb family above,
+# and ls6 already has real `libicu`/`libicu-devel` RPMs installed
+# providing these exact libraries -- prep_for_rpm.sh now strips the
+# bundled copies to match. Pinned to the exact installed version rather
+# than a range: this spec targets ls6 specifically, not general
+# portability across systems/versions (confirmed via `rpm -qf
+# /usr/lib64/libicui18n.so.60` -> libicu-60.3-2.el8_1.x86_64), and ICU
+# deliberately breaks ABI across versions (its SONAME embeds the version
+# for exactly that reason), so an unversioned Requires: would silently
+# accept a future libicu upgrade with a different, incompatible SONAME.
+Requires: libicu = 60.3-2.el8_1
 %description package
 VisIt 3.5.0 visualization software, built via build_visit against the
 promoted Qt6 (TaccVisBuildSystem/Qt6/). Depends on the qt6 module
@@ -196,16 +218,19 @@ fi
 # stampede3's impi/python pairing CONFIRMED against a real interactive
 # check (2026-08-15): impi/21.18 is the one intel/26.0 actually needs (NOT
 # impi/21.11, the old intel/24.0-era value this was first carried over
-# from -- 21.11 is a real module but not the right one here); python/
-# 3.9.18 is still correct/available under intel/26.0 unchanged.
+# from); python/3.12.11 replaces the old python/3.9.18 -- see
+# Visit/stampede3/stampede3.env's own comment.
 #
-# ls6's impi/python pairing (impi/19.0.9, python3/3.9.7) is still
-# UNVERIFIED, carried over unchanged from the old intel/19.1.1 pairing --
-# confirm with `module spider impi`/`module spider python3` while
-# intel/24.1 is loaded before relying on this.
+# ls6's impi/python pairing CONFIRMED against a real interactive check
+# (2026-08-16): the old (impi/19.0.9, python3/3.9.7) pairing, carried over
+# unchanged from the pre-2026-08-15 intel/19.1.1 build, doesn't resolve
+# under intel/24.1 (Lmod rejects the load) -- `module purge; module load
+# intel/24 impi/21.12 python; ml` confirms intel/24.1 + impi/21.12 +
+# python/3.12.11 (the newer "python" namespace, not "python3") load
+# together cleanly -- see Visit/ls6/ls6.env's own comment.
 case $TACC_SYSTEM in
   frontera)  RUNTIME_MODULES='"gcc/13.2.0", "impi/21.9.0"' ;;
-  ls6)       RUNTIME_MODULES='"intel/24.1", "impi/19.0.9", "python3/3.9.7"' ;;
+  ls6)       RUNTIME_MODULES='"intel/24.1", "impi/21.12", "python/3.12.11"' ;;
   stampede3) RUNTIME_MODULES='"intel/26.0", "impi/21.18", "python/3.12.11"' ;;
   vista)     RUNTIME_MODULES='"ucc/1.7.0", "ucx/1.20.0", "xalt/3.1", "gcc/13.2.0", "openmpi/5.0.5"' ;;
 esac
@@ -388,7 +413,23 @@ case "%{tacc_system}" in
     vista)     HOST_NICKNAME="TACC Vista"     ;;
     *)         HOST_NICKNAME="TACC %{tacc_system}" ;;
 esac
-HOST_ALIASES="c*.%{tacc_system}.tacc.utexas.edu"
+# Vista special-cased (2026-09-03): unlike frontera/ls6/stampede3 (confirmed
+# "c*"-only), Vista has multiple compute-node hostname prefixes -- "c*" was
+# confirmed 2026-08-11 against c610-121/c619-092, but a real Grace-Grace
+# (GG) allocation was confirmed live 2026-09-03 as "i614-062" instead,
+# which "c*" doesn't match, causing clientHostDetermination="MachineName"
+# to fail its self-match silently and fall back to a local serial launch
+# regardless of activeProfile. Tried "[ci]*" first -- confirmed VisIt's
+# glob matcher does NOT support bracket character classes (that pattern
+# didn't match "i*" real hostnames at all); dropping the prefix constraint
+# entirely instead ("*.vista...", no leading literal character) covers
+# both known prefixes (and any other Vista node type not yet seen) with a
+# plain wildcard, which is confirmed to work. No risk of over-matching
+# another system's node -- each system has its own domain suffix.
+case "%{tacc_system}" in
+    vista)  HOST_ALIASES="*.vista.tacc.utexas.edu" ;;
+    *)      HOST_ALIASES="c*.%{tacc_system}.tacc.utexas.edu" ;;
+esac
 
 # host field itself (not just hostAliases): confirmed 2026-08-11 on a real
 # Vista node that VisIt's clientHostDetermination="MachineName" self-match
@@ -418,8 +459,25 @@ HOST_PATTERN="$HOST_ALIASES"
 # 3.5.0's own Host Profiles GUI editor, used to build a working parallel
 # localhost profile on Vista, then exported and diffed against the old file
 # to find what was missing (see SESSION-HANDOFF.md).
-mkdir -p $RPM_BUILD_ROOT/%{INSTALL_DIR}/.visit/hosts
-cat > $RPM_BUILD_ROOT/%{INSTALL_DIR}/.visit/hosts/host_tacc_%{tacc_system}.xml << EOF
+# NESTED under %{pkg_version}, not directly in %{INSTALL_DIR} -- confirmed
+# live 2026-08-19 (RPM-relocation test on stampede3) that VisIt's own
+# host_profile.py globs $VISITHOME/.visit/hosts/*.xml where $VISITHOME
+# resolves one level *below* %{INSTALL_DIR} (matching where `current` ->
+# %{pkg_version} points and where bin/'s own frontendlauncher-relative
+# lookup lands), not %{INSTALL_DIR} itself -- this comment block already
+# said "in <version>/.visit/hosts/" above, but the code below it was
+# actually writing straight to %{INSTALL_DIR}/.visit/hosts/, missing that
+# path component entirely. That means every real RPM install shipped
+# before this fix has its correct, spec-generated profile sitting
+# somewhere VisIt never looks, while visit.bld's own build-time profile
+# (directory=$INSTALL, the *build machine's* local build path -- see
+# Visit/{system}/visit.bld's own host-profile block) survives untouched at
+# the path that's actually consulted, silently breaking parallel engine
+# launch for any real end user. Writing here, after visit.bld's copy of
+# install/* landed in %{INSTALL_DIR} above, overwrites that stale one in
+# place rather than leaving both to coexist confusingly.
+mkdir -p $RPM_BUILD_ROOT/%{INSTALL_DIR}/%{pkg_version}/.visit/hosts
+cat > $RPM_BUILD_ROOT/%{INSTALL_DIR}/%{pkg_version}/.visit/hosts/host_tacc_%{tacc_system}.xml << EOF
 <?xml version="1.0"?>
 <Object name="MachineProfile">
     <Field name="hostNickname" type="string">"$HOST_NICKNAME"</Field>

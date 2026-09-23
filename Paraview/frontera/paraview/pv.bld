@@ -114,3 +114,11 @@ cmake "$SRC" \
 make -j10 install 2>&1 | tee mk.out
 
 bash "$TREE/patch-protocols-py.sh" "$PVDIR"
+
+# No pv-swr wrapper here anymore (2026-09-04) -- Frontera's no-real-GPU
+# GLX problem (see VTK/NOTES.md item 9) is now solved by the separate
+# MesaGL package's own `mesagl` LD_PRELOAD wrapper (project-owned Mesa
+# 26.2.1/llvmpipe, replacing the fragile site `swr` module dependency
+# pv-swr had). paraview6-tar.spec's pv-parallel-startup loads the mesagl
+# module and prefixes pvserver with it directly -- no per-package copy
+# of this wrapper needed anymore. See ../../../MesaGL/README.md.

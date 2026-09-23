@@ -77,6 +77,20 @@ cd "$BLDDIR"
   # selections are also stale in the pinned v6.1.1 tag, hit immediately
   # after fixing paraview's -- pinned those explicitly below too, matching
   # vista's pv.bld/pvo.bld, which already did this for the same reason.
+  #
+  # VTK_OPENGL_HAS_EGL=OFF (added below in PARAVIEW_EXTRA_CMAKE_ARGUMENTS)
+  # -- without this, pvserver's headless capability probe tries
+  # vtkEGLRenderWindow before falling back to OSMesa. On Frontera that EGL
+  # attempt fails, but not before dlopen-ing RHEL7's system
+  # libEGL_mesa.so.0 -> libLLVM-7-rhel.so as a side effect. When the OSMesa
+  # fallback then dlopens this build's own bundled libOSMesa.so (linked
+  # against a separate LLVM 15), the two incompatible LLVM copies' global
+  # cl::opt/ManagedStatic registration collides and segfaults -- crash
+  # confirmed live 2026-09-02 via LD_DEBUG=libs trace (RemarkStreamer
+  # static init running right after libLLVM-7-rhel.so was already
+  # initialized). Compiling EGL out entirely removes the
+  # vtkEGLRenderWindow factory override so the probe can never attempt it
+  # -- this variant never needs EGL anyway.
 cmake "$SRC" \
   -G"Unix Makefiles" \
   -DCMAKE_INSTALL_PREFIX="$PVDIR" \
@@ -105,7 +119,7 @@ cmake "$SRC" \
   -DENABLE_paraviewweb=ON \
   -DENABLE_pythonwslinkasync=ON \
   -Dparaview_additional_python_modules=wslink \
-  -DPARAVIEW_EXTRA_CMAKE_ARGUMENTS="-DPARAVIEW_USE_QT=OFF;-DPARAVIEW_USE_MPI=ON;-DVTK_USE_X=OFF;-DVTK_USE_WAYLAND=OFF;-DVTK_USE_Wayland=OFF;-DVTK_OPENGL_HAS_OSMESA=ON;-DVTK_DEFAULT_RENDER_WINDOW_HEADLESS=ON"
+  -DPARAVIEW_EXTRA_CMAKE_ARGUMENTS="-DPARAVIEW_USE_QT=OFF;-DPARAVIEW_USE_MPI=ON;-DVTK_USE_X=OFF;-DVTK_USE_WAYLAND=OFF;-DVTK_USE_Wayland=OFF;-DVTK_OPENGL_HAS_OSMESA=ON;-DVTK_OPENGL_HAS_EGL=OFF;-DVTK_DEFAULT_RENDER_WINDOW_HEADLESS=ON"
 
 # adios2 disabled — SSL on Frontera is too old.
 make -j10 install 2>&1 | tee mk.out
