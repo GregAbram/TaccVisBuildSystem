@@ -287,6 +287,14 @@ cp -a %{INSTALL_DIR}/* $RPM_BUILD_ROOT/%{INSTALL_DIR}/
 # if this file is missing from the shipped RPM.
 touch $RPM_BUILD_ROOT/%{INSTALL_DIR}/.tacc_install_canary
 
+# The tarball carries whatever modes the build account's umask produced --
+# on ls6 (2026-09-27) 32 directories incl. install/, 3.5.0/, bin/, lib/,
+# plugins/ came through as drwx------, and %defattr(-,...) below keeps
+# modes as-is, so the installed tree would be unusable by anyone but
+# root. Make everything world-readable, directories/executables
+# world-searchable/executable, nothing group/world-writable.
+chmod -R u+rwX,go+rX,go-w $RPM_BUILD_ROOT/%{INSTALL_DIR}
+
 if [ "$TVBS_MOUNTED_TMPFS" = "1" ]; then
     umount %{INSTALL_DIR}
 fi
@@ -345,8 +353,9 @@ depends_on($RUNTIME_MODULES)
 -- load() of the compiler is: this is loading qt6 itself, not a compiler,
 -- so there's no family("compiler") exclusivity risk here -- qt6 loading
 -- cleanly coexists with whichever Intel/gcc compiler $RUNTIME_MODULES
--- above already loaded (qt6's own modulefile has its own isloaded() guard
--- for its compiler need, see Qt6/qt6-tar.spec). depends_on(), not load(),
+-- above already loaded. Since 2026-09-25 qt6 is RPM-built into each
+-- compiler tree (see Qt6/qt6-tar.spec), so this resolves to the qt6 in
+-- VisIt's own compiler tree (intel24 on ls6). depends_on(), not load(),
 -- for the same independently-loaded-module reason as $RUNTIME_MODULES
 -- above.
 depends_on("qt6")

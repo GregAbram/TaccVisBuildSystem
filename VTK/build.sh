@@ -8,9 +8,12 @@
 #   bash build.sh [vtk|vtk-osmesa|all] [-c]
 #   SYSTEM=ls6 bash build.sh vtk     # override system detection
 #
-# vtk         — GUI variant (X11/GLX + Qt6, no MPI)
-# vtk-osmesa  — headless variant (OSMesa via dlopen at runtime, MPI, no Qt)
-# all         — vtk then vtk-osmesa (default)
+# vtk         — the single serial VTK package (X11/GLX + Qt6, with EGL and
+#               OSMesa render windows selected at runtime; no MPI)
+# vtk-osmesa  — LEGACY headless/MPI variant, only on systems not yet ported
+#               to the 2026-09-25 redesign (no $SYSTEM/vtk-osmesa/ dir on
+#               ls6 any more -- see NOTES.md)
+# all         — vtk, plus vtk-osmesa where that legacy dir still exists
 #
 # State tracking: build/$SYSTEM/<variant>.state holds not-started|in-progress
 # |done, describing the build *products*, not whether a process is currently
@@ -98,10 +101,13 @@ run_step() {
 
 case "$STEP" in
     vtk)        run_step vtk vtk/vtk.bld ;;
-    vtk-osmesa) run_step vtk-osmesa vtk-osmesa/vtko.bld ;;
+    vtk-osmesa)
+        [[ -d "$HERE/$SYSTEM/vtk-osmesa" ]] || {
+            echo "[build.sh] $SYSTEM has no vtk-osmesa variant (retired -- see NOTES.md)"; exit 1; }
+        run_step vtk-osmesa vtk-osmesa/vtko.bld ;;
     all)
         run_step vtk vtk/vtk.bld
-        run_step vtk-osmesa vtk-osmesa/vtko.bld
+        [[ -d "$HERE/$SYSTEM/vtk-osmesa" ]] && run_step vtk-osmesa vtk-osmesa/vtko.bld
         ;;
     *)
         echo "Usage: $0 [vtk|vtk-osmesa|all]"

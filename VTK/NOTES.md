@@ -9,6 +9,67 @@ end-to-end on any system — see "Open items" at the bottom.
 
 ---
 
+## 2026-09-25 redesign — ls6 first; TODO when porting to stampede3 / vista
+
+**Decided (ls6 in progress):** one serial VTK package per system, no separate
+`vtk-osmesa`. The GUI build already contains `vtkXOpenGLRenderWindow`,
+`vtkEGLRenderWindow` and `vtkOSOpenGLRenderWindow` and picks one at runtime
+(falls back X → EGL automatically; force OSMesa with
+`VTK_DEFAULT_OPENGL_WINDOW=vtkOSOpenGLRenderWindow`) — confirmed on ls6 with the
+old GUI tarball + VisIt's bundled libOSMesa. MPI dropped (parallel users →
+paraview-osmesa). hdf5/netcdf/eigen switched to VTK-vendored, so the install
+has no runtime module dependencies beyond the compiler and `qt6`. Installed
+into **every compiler tree whose gcc backend is ≥ 13.2** (same tarball, one
+RPM per tree via `build-vis-rpms.sh`), not the core tree. **Frontera is being
+retired — not porting there.**
+
+**ls6 status (2026-09-27):** VTK rebuilt with vendored hdf5/netcdf/eigen and
+verified: no external libhdf5/libnetcdf references, `ldd` clean with only
+gcc/13.2.0 + qt6, `import vtk` headless with no hdf5 module (no
+`QT_QPA_PLATFORM` needed), vtkHDF write/read-back with `hdf5/2.0.0` loaded,
+`find_package(VTK COMPONENTS GUISupportQt IOHDF)`, EGL fallback render, and
+forced-OSMesa render from the staged tarball (bundled libOSMesa + private
+libglapi). qt6/vtk/visit staged via `stage-rpm.sh`; next: `copyout.sh` then
+`build-vis-rpms.sh {qt6,vtk,visit}` in the system RPM tree. Qt6 and VisIt
+now also go into compiler trees (qt6: same list as vtk; VisIt:
+`is_intel241` → `intel24/impi21`). vtk/qt6/visit specs now
+`chmod -R go+rX` the payload (umask 077 made the tarballs 600/700 —
+VisIt's top-level dirs were `drwx------`). **Follow-up:** ParaView's
+`paraview6{,-osmesa}-tar.spec` need the same chmod; `stage.sh`/
+`local-modules.sh` (dev pseudo-modules) still know about vtk-osmesa and
+the old tree layout.
+
+When bringing **stampede3** and **vista** over, repeat what was done for ls6:
+
+1. `{system}/vtk/vtk.bld`: `VTK_MODULE_USE_EXTERNAL_VTK_{hdf5,netcdf,eigen}=OFF`,
+   drop `hdf5`/`netcdf`/`eigen` from `module load`, drop the
+   `-L$VTK_DEPSDIR/lib64` linker flags (only there for the hdf5-shared
+   symlinks — on vista double-check nothing else extracted into `VTK_DEPSDIR`
+   relied on it; jpeg/lz4 are passed by full path).
+2. `{system}/setup_deps.sh`: remove the `libhdf5-shared.so` symlink block.
+3. `prep_for_rpm.sh`: bundle **only** `libOSMesa` + `libglapi` + the LLVM libs
+   they need (never Mesa's `libGL`/`libGLU`/`libswr*` — would shadow the vendor
+   libGL on GPU nodes). Needs a Mesa/LLVM build for that system — **vista is
+   aarch64**.
+4. `build-vis-rpms.sh` `VTK_TREES`: get that system's own `compiler-defines.inc`
+   (`/admin/build/admin/rpms/<system>/SPECS/`, admin-owned) and list the
+   `is_*` flag for every compiler whose gcc backend is ≥ 13.2 — check each
+   Intel module with `module show intel/<v> | grep gcc` (stampede3's
+   intel/26.0 is gcc 16.1, fine; ls6's intel/24.1 and 26.1 are both gcc 13.2).
+5. `vis-apps.inc`: qt6 (core tree) has its own `isloaded()` compiler guard —
+   it must accept **every** compiler tree vtk is installed into, or
+   `load("qt6")` from vtk will swap the user's compiler out.
+6. Retire `{system}/vtk-osmesa/`.
+6a. VisIt's compiler flag in `build-vis-rpms.sh`/`package.sh`
+   (`VISIT_COMPILER_DEFINE`): stampede3's `is_intel240` is stale (VisIt is
+   intel/26.0 there). Vista passes `is_openmpi` — ls6's `mpi-defines.inc`
+   has no openmpi section, so confirm vista's own copy does.
+7. Re-run the ls6 verification list (ldd clean with only vtk loaded;
+   `import vtk` without hdf5 modules; `find_package(VTK)` under each tree;
+   headless on a GPU-less compute node; GLX on a GPU node uses vendor libGL).
+
+---
+
 ## Qt dependency — resolved, no longer "tabled"
 
 This used to wait on a proper, admin-managed `qt6` TACC module (see git history for the

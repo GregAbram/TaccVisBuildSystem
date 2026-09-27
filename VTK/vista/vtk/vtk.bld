@@ -1,6 +1,9 @@
 #!/bin/bash
 # vtk.bld — standalone VTK 9.5.0 (GUI variant: X11/GLX + Qt6, no MPI) for Vista
 # Usage: bash vtk.bld 2>&1 | tee bld.out
+# TODO(2026-09-25): not yet ported to the single-package redesign done on ls6
+# (vendored hdf5/netcdf/eigen, bundled OSMesa, multi-compiler-tree RPMs).
+# See ../../NOTES.md, "2026-09-25 redesign", before building here.
 
 # Purge first, before computing anything below -- protects against a
 # stray pre-loaded module (e.g. a real TACC "paraview" module) whose own

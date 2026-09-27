@@ -92,6 +92,14 @@ fi
 # Qt6/ParaView/VTK across all four TACC systems -- same flag everywhere.
 COMPILER_DEFINE=(--define 'is_gcc132 1')
 
+# Compiler trees VTK and Qt6 are each RPM-built into -- keep in sync with
+# build-vis-rpms.sh's VIS_TREES (see its comment and VTK/NOTES.md
+# "2026-09-25 redesign"). TODO(stampede3, vista): add their intel flags.
+case "$SYSTEM" in
+    ls6) VIS_TREES=(is_gcc132 is_intel241 is_intel261) ;;
+    *)   VIS_TREES=(is_gcc132) ;;
+esac
+
 # VisIt's own compiler tag, per-system -- unlike Qt6/ParaView/VTK, VisIt's
 # real build toolchain genuinely varies by system (confirmed against each
 # Visit/<system>/<system.env>'s own `module load` line). frontera and vista
@@ -104,14 +112,11 @@ COMPILER_DEFINE=(--define 'is_gcc132 1')
 # offers.
 case "$SYSTEM" in
     frontera)  VISIT_COMPILER_DEFINE=(--define 'is_gcc132 1') ;;
-    # TODO(2026-08-15): ls6/visit.bld switched from intel/19.1.1 to intel/24.1
-    # (gcc/9.4.0 backend was too old for the promoted Qt6's GCC-13.2 ABI need
-    # -- see Visit/ls6/visit.bld's own comment). is_intel19 below is now
-    # STALE and needs replacing with whatever ls6's own compiler-defines.inc
-    # calls its intel/24.1 flag (by analogy with stampede3's is_intel240 for
-    # intel/24.0, likely something like is_intel241, but unconfirmed -- check
-    # incs/ls6/compiler-defines.inc directly).
-    ls6)       VISIT_COMPILER_DEFINE=(--define 'is_intel19 1') ;;
+    # ls6/visit.bld switched from intel/19.1.1 to intel/24.1 (2026-08-15;
+    # gcc/9.4.0 backend was too old for the promoted Qt6's GCC-13.2 ABI
+    # need). is_intel241 confirmed in ls6's own compiler-defines.inc
+    # (2026-09-25) -> comp_fam_ver intel24.
+    ls6)       VISIT_COMPILER_DEFINE=(--define 'is_intel241 1') ;;
     # TODO(2026-08-15): stampede3/visit.bld switched from intel/24.0 to
     # intel/26.0 (matching stampede3's actual latest intel). is_intel240
     # below is now STALE -- needs whatever stampede3's own
@@ -121,7 +126,7 @@ case "$SYSTEM" in
 esac
 
 # MPI tag -- path-naming only (comp_fam_ver), not the actual runtime module.
-# Needed for the osmesa/MPI variants AND Visit (engine_par is MPI-linked
+# Needed for paraview-osmesa AND Visit (engine_par is MPI-linked
 # too, unlike Qt6/paraview6/vtk's plain GUI variants). Each system's own
 # mpi-defines.inc (not stampede3's) was checked directly: frontera (real
 # impi/21.9.0), ls6 (real impi/21.12), stampede3 (real impi/21.9), and vista
@@ -170,12 +175,13 @@ build_one_rpm() {
 
 package_qt6() {
     echo "[package.sh] === Qt6 ($SYSTEM) ==="
-    # Deliberately no COMPILER_DEFINE here -- qt6-tar.spec no longer
-    # %includes compiler-defines.inc, so comp_fam_ver never gets defined
-    # and name-defines-noreloc.inc places this at the top-level, compiler-
-    # independent module tier instead of nesting it under gcc13_2. See
-    # qt6-tar.spec's own comment for why.
-    build_one_rpm Qt6 qt6 qt6-tar.spec
+    # One RPM per compiler tree (2026-09-25: qt6-tar.spec %includes
+    # compiler-defines.inc again -- see its header).
+    local rc=0 t
+    for t in "${VIS_TREES[@]}"; do
+        build_one_rpm Qt6 qt6 qt6-tar.spec --define "$t 1" || rc=1
+    done
+    return $rc
 }
 
 package_paraview() {
@@ -191,9 +197,11 @@ package_paraview() {
 package_vtk() {
     echo "[package.sh] === VTK ($SYSTEM) ==="
     local rc=0
-    build_one_rpm VTK vtk-install vtk-tar.spec "${COMPILER_DEFINE[@]}" || rc=1
-    build_one_rpm VTK vtk-osmesa-install vtk-osmesa-tar.spec \
-        "${COMPILER_DEFINE[@]}" "${MPI_DEFINE[@]}" || rc=1
+    # Single serial package, one RPM per compiler tree (see VIS_TREES).
+    local t
+    for t in "${VIS_TREES[@]}"; do
+        build_one_rpm VTK vtk-install vtk-tar.spec --define "$t 1" || rc=1
+    done
     return $rc
 }
 
