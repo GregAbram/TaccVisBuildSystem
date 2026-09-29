@@ -184,7 +184,8 @@ _lm_load_qt6_compiler() {
 case "$SYSTEM" in
     ls6)             _LM_TREES=("gcc/13.2.0 gcc13_2" "intel/24.1 intel24" "intel/26.1 intel26") ;;
     frontera)        _LM_TREES=("gcc/13.2.0 gcc13_2") ;;
-    stampede3|vista) _LM_TREES=("gcc/13.2.0 gcc13") ;;   # TODO: add intel trees when ported
+    vista)           _LM_TREES=("gcc/13.2.0 gcc13" "gcc/14.2.0 gcc14" "gcc/15.1.0 gcc15") ;;
+    stampede3)       _LM_TREES=("gcc/13.2.0 gcc13") ;;   # TODO: add intel trees when ported
 esac
 
 # _lm_tree: echo the comp_fam_ver tree for the currently loaded compiler

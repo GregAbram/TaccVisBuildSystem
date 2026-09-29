@@ -148,7 +148,19 @@ Requires: libxkbcommon-x11
 # deliberately breaks ABI across versions (its SONAME embeds the version
 # for exactly that reason), so an unversioned Requires: would silently
 # accept a future libicu upgrade with a different, incompatible SONAME.
+# Per-system (2026-09-29): vista (Rocky 9) has libicu-67.1-10.el9_6, and
+# its promoted Qt6's libQt6Core NEEDs libicu*.so.67 -- pinned there by
+# SONAME provide instead of exact version, so an el9 libicu errata rebuild
+# (same SONAME) doesn't block installs. stampede3 not yet checked -- no
+# ICU Requires: until it is.
+%if "%{tacc_system}" == "ls6"
 Requires: libicu = 60.3-2.el8_1
+%endif
+%if "%{tacc_system}" == "vista"
+Requires: libicuuc.so.67()(64bit)
+Requires: libicui18n.so.67()(64bit)
+Requires: libicudata.so.67()(64bit)
+%endif
 %description package
 VisIt 3.5.0 visualization software, built via build_visit against the
 promoted Qt6 (TaccVisBuildSystem/Qt6/). Depends on the qt6 module

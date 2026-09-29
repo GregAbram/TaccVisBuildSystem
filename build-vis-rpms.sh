@@ -87,13 +87,17 @@ COMPILER_DEFINE=(--define 'is_gcc132 1')
 # with a different comp_fam_ver (so different package name and install
 # path). Flag names are from each system's own compiler-defines.inc.
 #   ls6: intel/24.1 and intel/26.1 both use /scratch/tacc/apps/gcc/13.2.0.
-# TODO(stampede3, vista): not yet ported -- list only is_gcc132 for now.
-# NOTE this moves their qt6 out of the core tree into gcc13_2 only, which
+#   vista: gcc/13.2.0, 14.2.0, 15.1.0 -> gcc13, gcc14, gcc15. Every
+#     nvidia/* compiler there uses the system gcc 11 backend, so none
+#     qualify (checked 2026-09-29 via each version's compilers/bin/localrc).
+# TODO(stampede3): not yet ported -- list only is_gcc132 for now.
+# NOTE this moves its qt6 out of the core tree into gcc13 only, which
 # stampede3's intel/26.0-built VisIt can't see until its own intel flag
 # is added here (see VTK/NOTES.md porting checklist).
 case "$SYSTEM" in
-    ls6) VIS_TREES=(is_gcc132 is_intel241 is_intel261) ;;
-    *)   VIS_TREES=(is_gcc132) ;;
+    ls6)   VIS_TREES=(is_gcc132 is_intel241 is_intel261) ;;
+    vista) VIS_TREES=(is_gcc132 is_gcc142 is_gcc151) ;;
+    *)     VIS_TREES=(is_gcc132) ;;
 esac
 
 # ls6/stampede3's VisIt targets intel/24.1 and intel/26.0 respectively

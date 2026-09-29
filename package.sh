@@ -94,10 +94,11 @@ COMPILER_DEFINE=(--define 'is_gcc132 1')
 
 # Compiler trees VTK and Qt6 are each RPM-built into -- keep in sync with
 # build-vis-rpms.sh's VIS_TREES (see its comment and VTK/NOTES.md
-# "2026-09-25 redesign"). TODO(stampede3, vista): add their intel flags.
+# "2026-09-25 redesign"). TODO(stampede3): add its intel flags.
 case "$SYSTEM" in
-    ls6) VIS_TREES=(is_gcc132 is_intel241 is_intel261) ;;
-    *)   VIS_TREES=(is_gcc132) ;;
+    ls6)   VIS_TREES=(is_gcc132 is_intel241 is_intel261) ;;
+    vista) VIS_TREES=(is_gcc132 is_gcc142 is_gcc151) ;;
+    *)     VIS_TREES=(is_gcc132) ;;
 esac
 
 # VisIt's own compiler tag, per-system -- unlike Qt6/ParaView/VTK, VisIt's
