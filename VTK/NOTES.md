@@ -35,9 +35,42 @@ now also go into compiler trees (qt6: same list as vtk; VisIt:
 `is_intel241` → `intel24/impi21`). vtk/qt6/visit specs now
 `chmod -R go+rX` the payload (umask 077 made the tarballs 600/700 —
 VisIt's top-level dirs were `drwx------`). **Follow-up:** ParaView's
-`paraview6{,-osmesa}-tar.spec` need the same chmod; `stage.sh`/
-`local-modules.sh` (dev pseudo-modules) still know about vtk-osmesa and
-the old tree layout.
+`paraview6{,-osmesa}-tar.spec` need the same chmod; `stage.sh` (dev
+pseudo-modules) still knows about vtk-osmesa and the old tree layout
+(`local-modules.sh` updated 2026-09-29).
+
+**ls6 status (2026-09-29):** RPMs built in the system tree
+(`/admin/build/admin/rpms/ls6/RPMS/x86_64/`): qt6 and vtk × {gcc13_2,
+intel24, intel26} + VisIt intel24/impi21 (package + modulefile each).
+Checked unpacked, pre-install: payload modes 644/755, install paths and
+modulefile dirs match each compiler/MPI's MODULEPATH, modulefiles valid
+Lua; vtk under intel/24.1 (EGL + OSMesa render, vtkHDF round-trip,
+`find_package` with icpx); VisIt GUI + parallel `engine_par` via `ibrun`
+on a compute node. Don't install the older `tacc-qt6-{package,modulefile}`
+(core tree) or `tacc-vtk-osmesa-*` RPMs in the same dir; remove any Aug 20
+intel19 VisIt install.
+
+- **System RPMs needed on ls6: just `xcb-util-cursor`** (EPEL 8), on the
+  compute image and any login node running the Qt GUIs. It provides
+  `libxcb-cursor.so.0` for Qt's X11 platform plugin (`libQt6XcbQpa`,
+  `platforms/libqxcb.so`); qt6 and visit list it as `Requires:`, so their
+  RPMs won't install without it. Found by `ldd`-scanning every ELF in the
+  unpacked qt6/vtk/visit RPMs with none of the temporary
+  `rpm-test/{lib64,deps}` copies on the path; everything else they use
+  (xcb-util{,-image,-keysyms,-renderutil,-wm}, libxcb, libxkbcommon{,-x11},
+  libicu 60.3-2.el8_1, dejavu-sans-fonts, fontconfig, freetype,
+  libglvnd-egl/mesa-libEGL, libglvnd-glx/mesa-libGL) is already installed
+  on both staff.ls6 and the compute image (compute confirmed with `rpm -q`
+  on a compute node). ldd also flags VisIt's own Python modules
+  (vtkmodules/visitmodule) — false positives: VisIt's launcher puts its
+  own `lib/` on LD_LIBRARY_PATH at runtime.
+- **Testing VisIt from an unpacked (not installed) RPM:** the shipped host
+  profile (`3.5.0/.visit/hosts/host_tacc_ls6.xml`) hardcodes `directory` =
+  the installed `/opt/apps/intel24/impi21/visit/3.5.0`, and every engine
+  launch (serial or parallel) goes through that path — so from an unpacked
+  copy the engine fails with `CouldNotConnectException` and no engine logs.
+  Point that field at the unpacked tree for testing; no change needed for
+  the real install.
 
 When bringing **stampede3** and **vista** over, repeat what was done for ls6:
 
@@ -51,19 +84,27 @@ When bringing **stampede3** and **vista** over, repeat what was done for ls6:
    they need (never Mesa's `libGL`/`libGLU`/`libswr*` — would shadow the vendor
    libGL on GPU nodes). Needs a Mesa/LLVM build for that system — **vista is
    aarch64**.
-4. `build-vis-rpms.sh` `VTK_TREES`: get that system's own `compiler-defines.inc`
+4. `build-vis-rpms.sh` + `package.sh` + `local-modules.sh` `VIS_TREES`/
+   `_LM_TREES` (used for both vtk and qt6): get that system's own `compiler-defines.inc`
    (`/admin/build/admin/rpms/<system>/SPECS/`, admin-owned) and list the
    `is_*` flag for every compiler whose gcc backend is ≥ 13.2 — check each
    Intel module with `module show intel/<v> | grep gcc` (stampede3's
    intel/26.0 is gcc 16.1, fine; ls6's intel/24.1 and 26.1 are both gcc 13.2).
-5. `vis-apps.inc`: qt6 (core tree) has its own `isloaded()` compiler guard —
-   it must accept **every** compiler tree vtk is installed into, or
-   `load("qt6")` from vtk will swap the user's compiler out.
+5. qt6 is no longer in the core tree and has no compiler guard (2026-09-25)
+   — it's built into the same trees as vtk via the list in step 4, and
+   VisIt's `depends_on("qt6")` needs a qt6 in VisIt's own tree too
+   (stampede3: VisIt is intel/26.0, so its intel tree must be in the list).
 6. Retire `{system}/vtk-osmesa/`.
 6a. VisIt's compiler flag in `build-vis-rpms.sh`/`package.sh`
    (`VISIT_COMPILER_DEFINE`): stampede3's `is_intel240` is stale (VisIt is
    intel/26.0 there). Vista passes `is_openmpi` — ls6's `mpi-defines.inc`
    has no openmpi section, so confirm vista's own copy does.
+6b. System RPMs: `rpm -q xcb-util xcb-util-cursor xcb-util-image
+   xcb-util-keysyms xcb-util-renderutil xcb-util-wm libxcb libxkbcommon
+   libxkbcommon-x11 libicu dejavu-sans-fonts libglvnd-egl mesa-libEGL` on a
+   login *and* a compute node (Rocky 9 there; ls6 only lacked
+   xcb-util-cursor). VisIt's `Requires: libicu = 60.3-2.el8_1` is ls6-exact
+   — fix per system.
 7. Re-run the ls6 verification list (ldd clean with only vtk loaded;
    `import vtk` without hdf5 modules; `find_package(VTK)` under each tree;
    headless on a GPU-less compute node; GLX on a GPU node uses vendor libGL).
