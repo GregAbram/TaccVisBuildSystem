@@ -9,9 +9,9 @@
 # this script's own location, so it doesn't matter where that directory is.
 #
 # Usage (must be sourced, not executed):
-#   source local-modules.sh qt6
+#   module load gcc/13.2.0                  # or intel/24.1, intel/26.1 (ls6) --
+#   source local-modules.sh qt6             #   picks the compiler tree, see below
 #   source local-modules.sh vtk             # also loads qt6, same as the real module
-#   source local-modules.sh vtk-osmesa
 #   source local-modules.sh paraview
 #   source local-modules.sh paraview-osmesa
 #   source local-modules.sh visit
@@ -19,6 +19,17 @@
 #
 #   SYSTEM=ls6 source local-modules.sh qt6  # override hostname detection
 #   _LM_HERE=/some/other/dir source local-modules.sh qt6   # override root
+#   LM_TREE=intel26 source local-modules.sh vtk  # force a compiler tree
+#
+# Compiler trees (2026-09-29, matches the 2026-09-25 redesign -- see
+# VTK/NOTES.md): qt6 and vtk are RPM-built into *every* compiler tree whose
+# gcc backend is >= 13.2 (ls6: gcc13_2, intel24, intel26), and their real
+# modulefiles have no compiler guard -- Lmod only shows them when that
+# tree's compiler is loaded. This script mimics that: it reads the loaded
+# compiler from Lmod's LMOD_FAMILY_COMPILER{,_VERSION} and refuses (like
+# Lmod would) if it isn't one the package is installed for. So load the
+# compiler you want to test under *first*. vtk-osmesa is retired -- use vtk
+# with VTK_DEFAULT_OPENGL_WINDOW=vtkOSOpenGLRenderWindow instead.
 #
 # What this does NOT do: it does not touch MODULEPATH or register these as
 # real Lmod modules -- it just exports PATH/LD_LIBRARY_PATH/TACC_*_DIR the
@@ -105,8 +116,8 @@ esac
 
 echo _LM_COMP ${_LM_COMP}
 
-# ── MPI module: real site module names, same values vtk-osmesa-tar.spec /
-# paraview6-osmesa-tar.spec load() in their real modulefiles.
+# ── MPI module: real site module names, same values
+# paraview6-osmesa-tar.spec load()s in its real modulefile.
 case "$SYSTEM" in
     frontera)  _LM_MPI="impi/21.9.0"   ;;
     ls6)       _LM_MPI="impi/21.12"    ;;
@@ -126,7 +137,8 @@ echo _LM_MPI ${_LM_MPI}
 # build-vis-rpms.sh's comments). Confirmed against the real extracted
 # vtk-osmesa/paraview-osmesa trees only: stampede3 is
 # gcc13/impi21/vtk-osmesa/9.5.0, frontera is gcc13_2/impi21_9/...,
-# ls6 is gcc13_2/impi21/..., vista is gcc13/openmpi5/... -- NOT the same
+# ls6 is gcc13_2/impi21/... (and VisIt intel24/impi21/..., confirmed
+# 2026-09-27), vista is gcc13/openmpi5/... -- NOT the same
 # string as the module name/version (_LM_MPI above), confirmed per-system
 # since it doesn't just follow mpiV mechanically (frontera "impi21_9" vs
 # stampede3 "impi21" despite both being impi/21.9-ish). VisIt's own tag is
@@ -145,20 +157,12 @@ esac
 
 echo _LM_MPI_TAG ${_LM_MPI_TAG}
 
-# ── Qt6/ParaView/VTK's own compiler -- uniformly gcc/13.2.0 (stampede3
-# briefly moved to gcc/16.1.0 to match its latest intel's own backend,
-# then reverted -- see Qt6/qt6-tar.spec's own comment). Also the Intel
-# compiler (if any) already known to satisfy that need without an
-# explicit load, mirroring qt6-tar.spec's own isloaded()-guarded load()
-# (still applies after the gcc/13.2.0 revert -- intel/26.0's gcc/16.1.0
-# libstdc++ is a strict ABI superset of gcc/13.2.0's, so it still covers
-# gcc/13.2.0-built Qt6 at runtime regardless of which gcc built it) --
-# `module is-loaded <name>` is a real Lmod CLI subcommand (confirmed
-# working from plain bash, not just Lua modulefiles), used below instead
-# of unconditionally loading, so this script doesn't clobber an
-# already-loaded Intel compiler the way an unguarded `module load` would
-# via Lmod's family("compiler") exclusivity -- exactly the bug this whole
-# session started from (VisIt's own intel19 vs. Qt6's gcc need on ls6).
+# ── ParaView's own compiler -- gcc/13.2.0, installed only in the gcc tree,
+# and its real modulefile still has the vis-apps.inc isloaded()-guarded
+# compiler load (which can never fire there, but is mimicked as-is).
+# `module is-loaded <name>` is a real Lmod CLI subcommand (works from
+# plain bash), so this doesn't clobber an already-loaded Intel compiler via
+# Lmod's family("compiler") exclusivity. Also reused by mesagl (Frontera).
 case "$SYSTEM" in
     stampede3) _LM_QT6_COMPILER="gcc/13.2.0"; _LM_QT6_COMPILER_ALT="intel/26.0" ;;
     ls6)       _LM_QT6_COMPILER="gcc/13.2.0"; _LM_QT6_COMPILER_ALT="intel/24.1" ;;
@@ -171,30 +175,53 @@ _lm_load_qt6_compiler() {
     module load "$_LM_QT6_COMPILER"
 }
 
-# VisIt's own comp_fam_ver, genuinely different from qt6/vtk/paraview's on
-# ls6 and stampede3. stampede3's "intel24" tag CONFIRMED 2026-08-19 against
-# a real extracted RPM (opt/apps/intel24/impi21/visit/3.5.0 exists exactly
-# as constructed) despite VisIt's actual build compiler having moved on to
-# intel/26.0 -- the site's own comp_fam_ver tag apparently doesn't track
-# the exact Intel version number the way gcc's tags loosely do (see the
-# gcc13 vs gcc13_2 split above, which also isn't a mechanical function of
-# the module version string). Do not assume "intel24"/"intel19" will bump
-# just because the underlying intel/NN.n module does.
-#
-# ls6's "intel19" tag is still UNCONFIRMED against a real extracted tree
-# (no ls6 RPM checked yet) -- given the stampede3 result above, don't
-# assume it needs to change to "intel24" just because ls6's VisIt moved
-# from intel/19.1.1 to intel/24.1; verify against a real ls6 extraction
-# before touching it.
+# ── Compiler trees qt6/vtk are installed into, as "<module> <comp_fam_ver>"
+# pairs -- keep in sync with build-vis-rpms.sh's VIS_TREES. comp_fam_ver
+# values are from each system's own compiler-defines.inc (ls6: is_gcc132 ->
+# gcc13_2, is_intel241 -> intel24, is_intel261 -> intel26); they are NOT a
+# mechanical function of the module version (stampede3/vista tag gcc/13.2.0
+# as "gcc13", frontera/ls6 as "gcc13_2").
+case "$SYSTEM" in
+    ls6)             _LM_TREES=("gcc/13.2.0 gcc13_2" "intel/24.1 intel24" "intel/26.1 intel26") ;;
+    frontera)        _LM_TREES=("gcc/13.2.0 gcc13_2") ;;
+    stampede3|vista) _LM_TREES=("gcc/13.2.0 gcc13") ;;   # TODO: add intel trees when ported
+esac
+
+# _lm_tree: echo the comp_fam_ver tree for the currently loaded compiler
+# (or $LM_TREE if set), or nothing if the loaded compiler has no tree --
+# i.e. where Lmod would say the module doesn't exist.
+_lm_tree() {
+    if [[ -n "${LM_TREE:-}" ]]; then echo "$LM_TREE"; return; fi
+    local cur="${LMOD_FAMILY_COMPILER:-}/${LMOD_FAMILY_COMPILER_VERSION:-}" t
+    for t in "${_LM_TREES[@]}"; do
+        [[ "${t% *}" == "$cur" ]] && { echo "${t#* }"; return; }
+    done
+}
+
+# _lm_require_tree PKG: set _LM_TREE or complain the way Lmod would.
+_lm_require_tree() {
+    _LM_TREE="$(_lm_tree)"
+    if [[ -z "$_LM_TREE" ]]; then
+        echo "[local-modules.sh] ERROR: $1 isn't installed for the loaded compiler"
+        echo "                   (${LMOD_FAMILY_COMPILER:-none}/${LMOD_FAMILY_COMPILER_VERSION:-}) -- load one of:"
+        local t; for t in "${_LM_TREES[@]}"; do echo "                     ${t% *}"; done
+        return 1
+    fi
+}
+
+# VisIt's own comp_fam_ver. ls6's "intel24" CONFIRMED 2026-09-27 against
+# the real RPM (opt/apps/intel24/impi21/visit/3.5.0) built with
+# is_intel241; stampede3's "intel24" CONFIRMED 2026-08-19 against a real
+# extracted RPM (built with the now-stale is_intel240 -- will change when
+# stampede3's flag is fixed for intel/26.0).
 case "$SYSTEM" in
     frontera)  _LM_VISIT_COMP=gcc13_2 ;;
-    ls6)       _LM_VISIT_COMP=intel19 ;;  # UNCONFIRMED -- see comment above
-    stampede3) _LM_VISIT_COMP=intel24 ;;  # CONFIRMED 2026-08-19 against a real extracted RPM
+    ls6)       _LM_VISIT_COMP=intel24 ;;
+    stampede3) _LM_VISIT_COMP=intel24 ;;
     vista)     _LM_VISIT_COMP=gcc13   ;;
 esac
 
 echo _LM_VISIT_COMP ${_LM_VISIT_COMP}
-
 
 # ── VisIt's own runtime module list, real site module names, same values
 # visit-tar.spec's real modulefile load()s. ls6/stampede3's impi/python
@@ -209,9 +236,9 @@ case "$SYSTEM" in
 esac
 
 _lm_pkgdir() {
-    # $1 = pkg_base_name (e.g. qt6, vtk, vtk-osmesa, paraview, paraview-osmesa, visit)
-    # $2 = version
-    # $3 = optional mpi_fam_ver tag (vtk-osmesa/paraview-osmesa only) --
+    # For the gcc-tree-only packages (paraview, paraview-osmesa).
+    # $1 = pkg_base_name  $2 = version
+    # $3 = optional mpi_fam_ver tag (paraview-osmesa only) --
     #      inserted between comp_fam_ver and pkg_base_name, matching the
     #      real name-defines-noreloc.inc "Compiler *and* MPI Specific"
     #      INSTALL_SUFFIX layout.
@@ -234,47 +261,42 @@ _lm_export_common() {
 
 case "$_LM_APP" in
     qt6)
-        # TODO(2026-08-15): path no longer nested under $_LM_COMP -- qt6
-        # moved to the top-level, compiler-independent module tier (see
-        # Qt6/qt6-tar.spec's own comment), so _lm_pkgdir's comp-prefixed
-        # helper no longer applies here. Direct path below assumes
-        # name-defines-noreloc.inc's "Compiler Non-specific" branch
-        # (INSTALL_SUFFIX = pkg_base_name/pkg_version, no comp_fam_ver
-        # segment) -- unconfirmed against a real extracted tree yet since
-        # qt6 hasn't been rebuilt/restaged with this fix.
-        _LM_DIR="${OPT_DIR}/apps/qt6/6.8.3"
+        # Installed per compiler tree (2026-09-25), no compiler guard in the
+        # real modulefile -- only visible when a tree's compiler is loaded.
+        _lm_require_tree qt6 || { unset _LM_APP _LM_HERE; return 1 2>/dev/null || exit 1; }
+        _LM_DIR="${OPT_DIR}/apps/${_LM_TREE}/qt6/6.8.3"
         [[ -d "$_LM_DIR" ]] || echo "[local-modules.sh] WARNING: $_LM_DIR does not exist"
-        _lm_load_qt6_compiler
         export PATH="$_LM_DIR/bin:$PATH"
         export LD_LIBRARY_PATH="$_LM_DIR/lib:$LD_LIBRARY_PATH"
+        export CMAKE_PREFIX_PATH="$_LM_DIR${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
         export QT_QPA_FONTDIR="$_LM_QT_FONTDIR"
         _lm_export_common QT6 "$_LM_DIR" lib
         echo "[local-modules.sh] qt6 -> $_LM_DIR"
         ;;
 
     vtk)
+        # Same tree as qt6 (the real modulefile depends_on("qt6"), which
+        # resolves in the same compiler tree).
+        _lm_require_tree vtk || { unset _LM_APP _LM_HERE; return 1 2>/dev/null || exit 1; }
         source "${BASH_SOURCE[0]}" qt6
-        _LM_DIR="$(_lm_pkgdir vtk 9.5.0)"
+        _LM_DIR="${OPT_DIR}/apps/$(_lm_tree)/vtk/9.5.0"
         [[ -d "$_LM_DIR" ]] || echo "[local-modules.sh] WARNING: $_LM_DIR does not exist"
-        _lm_load_qt6_compiler
         export PATH="$_LM_DIR/bin:$PATH"
-        # No LD_LIBRARY_PATH for VTK's own libs -- $ORIGIN-relative RUNPATH
-        # throughout (confirmed in vtk-tar.spec's own comments). Qt6's
-        # LD_LIBRARY_PATH, already set by the qt6 source above, is what
-        # VTK's GUI variant actually needs.
+        # No LD_LIBRARY_PATH for VTK's own libs (incl. the bundled
+        # libOSMesa) -- $ORIGIN-relative RPATH throughout. Qt6's
+        # LD_LIBRARY_PATH, set by the qt6 source above, is what VTK needs.
+        export CMAKE_PREFIX_PATH="$_LM_DIR${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
         _lm_export_common VTK "$_LM_DIR" lib64
         echo "[local-modules.sh] vtk -> $_LM_DIR"
+        echo "[local-modules.sh]   headless: falls back to EGL without DISPLAY; force OSMesa with"
+        echo "[local-modules.sh]   export VTK_DEFAULT_OPENGL_WINDOW=vtkOSOpenGLRenderWindow"
         ;;
 
     vtk-osmesa)
-        _LM_DIR="$(_lm_pkgdir vtk-osmesa 9.5.0 "$_LM_MPI_TAG")"
-        [[ -d "$_LM_DIR" ]] || echo "[local-modules.sh] WARNING: $_LM_DIR does not exist"
-        module load "$_LM_MPI"
-        _lm_load_qt6_compiler
-        export PATH="$_LM_DIR/bin:$PATH"
-        export LD_LIBRARY_PATH="$_LM_DIR/mesagl/lib:$_LM_DIR/llvm/lib:$LD_LIBRARY_PATH"
-        _lm_export_common VTK_OSMESA "$_LM_DIR" lib64
-        echo "[local-modules.sh] vtk-osmesa -> $_LM_DIR"
+        echo "[local-modules.sh] vtk-osmesa was retired 2026-09-25 -- use 'vtk' (it bundles OSMesa);"
+        echo "                   export VTK_DEFAULT_OPENGL_WINDOW=vtkOSOpenGLRenderWindow to force it."
+        unset _LM_APP _LM_HERE
+        return 1 2>/dev/null || exit 1
         ;;
 
     paraview)
@@ -283,7 +305,11 @@ case "$_LM_APP" in
         # unbundle_shared_deps()), so this now needs the same qt6 source +
         # explicit compiler load VTK's case already does, rather than
         # relying on a private bundled copy.
-        source "${BASH_SOURCE[0]}" qt6
+        # ParaView is installed only in the gcc tree, so (like Lmod) it's
+        # only reachable with gcc/13.2.0 loaded -- make sure the qt6 source
+        # below resolves to that same tree.
+        _lm_load_qt6_compiler
+        LM_TREE="$_LM_COMP" source "${BASH_SOURCE[0]}" qt6
         _LM_DIR="$(_lm_pkgdir paraview 6.1.1)"
         [[ -d "$_LM_DIR" ]] || echo "[local-modules.sh] WARNING: $_LM_DIR does not exist"
         _lm_load_qt6_compiler
@@ -326,13 +352,14 @@ case "$_LM_APP" in
         # load would then swap back out, leaving the wrong compiler active
         # at the end either way.
         #
-        # MPI layer added 2026-08-11 -- see the _LM_MPI_TAG comment above
-        # for why this is unconfirmed against a real extracted tree yet.
+        # qt6 resolves in VisIt's own compiler tree (intel24 on ls6), since
+        # VisIt's RUNTIME_MODULES load that compiler first -- matching the
+        # real depends_on("qt6").
         #
         # _LM_DIR is deliberately computed AFTER the recursive qt6 source
         # below, not before -- `source "${BASH_SOURCE[0]}" qt6` runs this
         # same script recursively in this shell, and its own end-of-script
-        # `unset _LM_APP _LM_HERE _LM_DIR` wipes out whatever this case
+        # `unset _LM_APP _LM_HERE _LM_DIR _LM_TREE` wipes out whatever this case
         # already assigned to the shared global _LM_DIR, since it's not
         # scoped to that inner invocation. Hit live 2026-08-19: `source
         # local-modules.sh visit` printed "visit -> " with _LM_DIR empty,
@@ -341,7 +368,7 @@ case "$_LM_APP" in
         # _LM_DIR after their recursive qt6 source call -- matching that
         # order here fixes it without touching the module-load ordering
         # above (still load()s VisIt's own RUNTIME_MODULES before sourcing
-        # qt6, for the Lmod compiler-guard reason described above).
+        # qt6, so qt6 picks up VisIt's compiler tree).
         module load "${_LM_VISIT_RUNTIME[@]}"
         source "${BASH_SOURCE[0]}" qt6
         _LM_DIR="${OPT_DIR}/apps/${_LM_VISIT_COMP}/${_LM_MPI_TAG}/visit/3.5.0"
@@ -381,10 +408,10 @@ case "$_LM_APP" in
 
     *)
         echo "[local-modules.sh] Usage: source local-modules.sh <app>"
-        echo "                   <app> one of: qt6 | vtk | vtk-osmesa | paraview | paraview-osmesa | visit | mesagl"
+        echo "                   <app> one of: qt6 | vtk | paraview | paraview-osmesa | visit | mesagl"
         unset _LM_APP _LM_HERE
         return 1 2>/dev/null || exit 1
         ;;
 esac
 
-unset _LM_APP _LM_HERE _LM_DIR
+unset _LM_APP _LM_HERE _LM_DIR _LM_TREE
