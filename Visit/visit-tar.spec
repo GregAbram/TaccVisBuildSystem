@@ -244,8 +244,22 @@ case $TACC_SYSTEM in
   frontera)  RUNTIME_MODULES='"gcc/13.2.0", "impi/21.9.0"' ;;
   ls6)       RUNTIME_MODULES='"intel/24.1", "impi/21.12", "python/3.12.11"' ;;
   stampede3) RUNTIME_MODULES='"intel/26.0", "impi/21.18", "python/3.12.11"' ;;
-  vista)     RUNTIME_MODULES='"ucc/1.7.0", "ucx/1.20.0", "xalt/3.1", "gcc/13.2.0", "openmpi/5.0.5"' ;;
+  # vista (2026-09-30): none. VisIt installs into gcc14/openmpi5, which
+  # is only on MODULEPATH once a gcc (13.2/14.2/15.1 -- all provide the
+  # libstdc++/libssp this gcc/13.2.0 build needs) and the gcc14 tree's
+  # openmpi/5.0.5 (plain or CUDA) are loaded, so the tree placement
+  # already guarantees both. Pinning gcc/13.2.0 here swapped the compiler
+  # out from under gcc/14.2.0 users; the old ucc/ucx pins could clash with
+  # the ucx openmpi's own module pulls in.
+  vista)     RUNTIME_MODULES='' ;;
 esac
+if [ -n "$RUNTIME_MODULES" ]; then
+  RUNTIME_DEPENDS="depends_on($RUNTIME_MODULES)"
+  RUNTIME_HELP="Loading this module also loads $RUNTIME_MODULES -- VisIt's own compiler runtime and MPI, since this install doesn't bundle either."
+else
+  RUNTIME_DEPENDS="-- (none on this system: see RUNTIME_MODULES in the spec)"
+  RUNTIME_HELP="Requires a gcc module and openmpi/5.0.5 already loaded -- this module is only visible once they are."
+fi
 
 # DejaVu's RPM installs its fonts under a different directory name depending
 # on the OS family -- Rocky8 (ls6/vista) uses .../dejavu-sans-fonts, but
@@ -327,10 +341,7 @@ local help_msg=[[
 The %{MODULE_VAR} module defines the following environment variables:
 TACC_%{MODULE_VAR}_DIR, TACC_%{MODULE_VAR}_LIB, TACC_%{MODULE_VAR}_INC and
 TACC_%{MODULE_VAR}_BIN for the location of the %{MODULE_VAR} distribution, libraries,
-include files, and tools respectively. Loading this module also loads
-$RUNTIME_MODULES -- VisIt's own compiler runtime and MPI, since this
-install doesn't bundle either (see the PERCENTinstall section for why this
-list is system-specific).
+include files, and tools respectively. $RUNTIME_HELP
 ]]
 
 --help(help_msg)
@@ -356,7 +367,7 @@ setenv("TACC_%{MODULE_VAR}_DEBUG","1")
 -- toolchain genuinely varies (see PERCENTinstall above), so an
 -- alternate-compatible check would need different logic than
 -- vis-apps.inc's, not a copy of it. Left as a follow-up.
-depends_on($RUNTIME_MODULES)
+$RUNTIME_DEPENDS
 
 -- Qt6 core libs (libQt6*.so*) are no longer bundled either (2026-08-15 --
 -- see prep_for_rpm.sh, which now deletes them from the staged copy) --

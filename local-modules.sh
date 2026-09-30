@@ -219,7 +219,16 @@ case "$SYSTEM" in
     frontera)  _LM_VISIT_COMP=gcc13_2 ;;
     ls6)       _LM_VISIT_COMP=intel24 ;;
     stampede3) _LM_VISIT_COMP=intel24 ;;
-    vista)     _LM_VISIT_COMP=gcc13   ;;
+    vista)     _LM_VISIT_COMP=gcc14   ;;   # 2026-09-30: see _LM_PVO_COMP
+esac
+
+# paraview-osmesa's comp_fam_ver -- the gcc tree everywhere except vista,
+# where it and VisIt are packaged is_gcc142 -> gcc14 (2026-09-30): they
+# link openmpi/5.0.5, which lives in the gcc14 tree and puts gcc14/openmpi5
+# on MODULEPATH (build-vis-rpms.sh's PVO_COMPILER_DEFINE comment).
+case "$SYSTEM" in
+    vista) _LM_PVO_COMP=gcc14 ;;
+    *)     _LM_PVO_COMP="$_LM_COMP" ;;
 esac
 
 echo _LM_VISIT_COMP ${_LM_VISIT_COMP}
@@ -233,7 +242,10 @@ case "$SYSTEM" in
     frontera)  _LM_VISIT_RUNTIME=(gcc/13.2.0 impi/21.9.0) ;;
     ls6)       _LM_VISIT_RUNTIME=(intel/24.1 impi/21.12 python/3.12.11) ;;
     stampede3) _LM_VISIT_RUNTIME=(intel/26.0 impi/21.18 python/3.12.11) ;;
-    vista)     _LM_VISIT_RUNTIME=(ucc/1.7.0 ucx/1.20.0 xalt/3.1 gcc/13.2.0 openmpi/5.0.5) ;;
+    # vista's real modulefile depends on nothing (2026-09-30: the gcc14/
+    # openmpi5 tree guarantees a gcc + openmpi/5.0.5); load the pair a user
+    # would have to have loaded to see it.
+    vista)     _LM_VISIT_RUNTIME=(gcc/13.2.0 openmpi/5.0.5) ;;
 esac
 
 _lm_pkgdir() {
@@ -330,7 +342,7 @@ case "$_LM_APP" in
         # also unbundled -- needs an explicit compiler load, same as
         # paraview above (but no qt6 source -- not needed for this
         # variant).
-        _LM_DIR="$(_lm_pkgdir paraview-osmesa 6.1.1 "$_LM_MPI_TAG")"
+        _LM_DIR="${OPT_DIR}/apps/${_LM_PVO_COMP}/${_LM_MPI_TAG}/paraview-osmesa/6.1.1"
         [[ -d "$_LM_DIR" ]] || echo "[local-modules.sh] WARNING: $_LM_DIR does not exist"
         module load "$_LM_MPI"
         _lm_load_qt6_compiler

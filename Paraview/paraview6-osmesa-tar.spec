@@ -153,7 +153,12 @@ case $TACC_SYSTEM in
   frontera) MPI_MODULE="impi/21.9.0"    ;;
   ls6)      MPI_MODULE="impi/21.12"     ;;
   stampede3) MPI_MODULE="impi/21.9"     ;;
-  vista)    MPI_MODULE="openmpi/5.0.5"  ;;
+  # vista (2026-09-30): none -- installed into gcc14/openmpi5, only on
+  # MODULEPATH once a gcc (13.2/14.2/15.1, all enough for this gcc/13.2.0
+  # build's libstdc++/libssp) and the gcc14 tree's openmpi/5.0.5 (plain or
+  # CUDA) are loaded, so the tree already guarantees both; the compiler
+  # guard below is skipped too (it would swap gcc/14.2.0 users to 13.2.0).
+  vista)    MPI_MODULE=""  ;;
 esac
 
 # DejaVu's RPM installs its fonts under a different directory name depending
@@ -229,15 +234,32 @@ touch $RPM_BUILD_ROOT/%{MODULE_DIR}/.tacc_module_canary
 # $VISAPPS_COMPILER / $VISAPPS_COMPILER_ISLOADED_CHECK.
 %include vis-apps.inc
 
+if [ -n "$MPI_MODULE" ]; then
+  PVO_HELP="Loading this module also loads $MPI_MODULE, needed for ibrun/SLURM PMI (pvserver's own library resolution does not need it -- see RPM-PACKAGING-NOTES.md)."
+  PVO_DEPENDS="-- pvserver/pvbatch/etc. were linked against this MPI -- load it
+-- anyway for ibrun/SLURM PMI integration. depends_on(), not load()
+-- (2026-09-23): load() always unloads it when paraview-osmesa itself is
+-- unloaded, even if you'd loaded it yourself beforehand -- Lmod doesn't
+-- reference-count load(). depends_on() does.
+depends_on(\"$MPI_MODULE\")
+
+-- Compiler runtime (libstdc++/libgcc_s/libssp) isn't bundled; load it,
+-- guarded against an already-loaded ABI-compatible compiler (vis-apps.inc).
+if not ($VISAPPS_COMPILER_ISLOADED_CHECK) then
+    depends_on(\"$VISAPPS_COMPILER\")
+end"
+else
+  PVO_HELP="Requires a gcc module and openmpi/5.0.5 already loaded -- this module is only visible once they are."
+  PVO_DEPENDS="-- (no compiler/MPI dependencies on this system: see MPI_MODULE in the spec)"
+fi
+
 cat > $RPM_BUILD_ROOT/%{MODULE_DIR}/%{MODULE_FILENAME} << EOF
 
 local help_msg=[[
 The %{MODULE_VAR} module defines the following environment variables:
 TACC_%{MODULE_VAR}_DIR, TACC_%{MODULE_VAR}_LIB, TACC_%{MODULE_VAR}_INC and
 TACC_%{MODULE_VAR}_BIN for the location of the %{MODULE_VAR} distribution, libraries,
-include files, and tools respectively. Loading this module also loads
-$MPI_MODULE, needed for ibrun/SLURM PMI (pvserver's own library resolution
-does not need it -- see RPM-PACKAGING-NOTES.md).
+include files, and tools respectively. $PVO_HELP
 ]]
 
 --help(help_msg)
@@ -250,25 +272,7 @@ whatis("Version: %{pkg_version}%{dbg}")
 setenv("TACC_%{MODULE_VAR}_DEBUG","1")
 %endif
 
--- pvserver/pvbatch/etc. were linked against this MPI (absolute RUNPATH
--- entry already resolves the library itself) -- load it anyway for
--- ibrun/SLURM PMI integration.
---
--- depends_on(), not load() (2026-09-23): load() always unloads $MPI_MODULE
--- when paraview-osmesa itself is unloaded, even if you'd loaded it
--- yourself beforehand for an unrelated job -- Lmod doesn't reference-count
--- load(). depends_on() does.
-depends_on("$MPI_MODULE")
-
--- Compiler runtime (libstdc++/libgcc_s/libssp) is no longer bundled
--- (2026-08-15 -- see prep_for_rpm.sh's unbundle_shared_deps()); load it
--- explicitly instead, guarded against an already-loaded, ABI-compatible
--- Intel compiler the same way paraview6-tar.spec's modulefile is.
--- depends_on(), not load(), for the same independently-loaded-module
--- reason as $MPI_MODULE above.
-if not ($VISAPPS_COMPILER_ISLOADED_CHECK) then
-    depends_on("$VISAPPS_COMPILER")
-end
+$PVO_DEPENDS
 
 -- Create environment variables.
 local pkg_dir           = "%{INSTALL_DIR}"

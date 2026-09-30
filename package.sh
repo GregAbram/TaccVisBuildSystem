@@ -123,7 +123,20 @@ case "$SYSTEM" in
     # below is now STALE -- needs whatever stampede3's own
     # compiler-defines.inc calls its intel/26.0 flag (unconfirmed).
     stampede3) VISIT_COMPILER_DEFINE=(--define 'is_intel240 1') ;;
-    vista)     VISIT_COMPILER_DEFINE=(--define 'is_gcc132 1') ;;
+    vista)     VISIT_COMPILER_DEFINE=(--define 'is_gcc142 1') ;;  # see MPI-tree note below
+esac
+
+# Compiler flag for the MPI-linked packages' tree (VisIt, paraview-osmesa)
+# on vista: is_gcc142 (-> gcc14/openmpi5), not is_gcc132 (2026-09-30).
+# They're built with gcc/13.2.0 but link openmpi/5.0.5, which lives in the
+# gcc14 tree and puts gcc14/openmpi5 (not gcc13/openmpi5) on MODULEPATH --
+# gcc13/openmpi5 is only reachable via openmpi/5.0.11, so the old tag made
+# them invisible. gcc/13.2.0 and gcc/15.1.0 both also put the gcc14 tree
+# on MODULEPATH, so these show up under any of the three gccs once
+# openmpi/5.0.5 (plain or CUDA) is loaded.
+case "$SYSTEM" in
+    vista) PVO_COMPILER_DEFINE=(--define 'is_gcc142 1') ;;
+    *)     PVO_COMPILER_DEFINE=("${COMPILER_DEFINE[@]}") ;;
 esac
 
 # MPI tag -- path-naming only (comp_fam_ver), not the actual runtime module.
@@ -191,7 +204,7 @@ package_paraview() {
     build_one_rpm Paraview paraview-install paraview6-tar.spec \
         "${COMPILER_DEFINE[@]}" || rc=1
     build_one_rpm Paraview paraview-osmesa-install paraview6-osmesa-tar.spec \
-        "${COMPILER_DEFINE[@]}" "${MPI_DEFINE[@]}" || rc=1
+        "${PVO_COMPILER_DEFINE[@]}" "${MPI_DEFINE[@]}" || rc=1
     return $rc
 }
 

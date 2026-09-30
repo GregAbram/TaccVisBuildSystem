@@ -111,8 +111,21 @@ case "$SYSTEM" in
     frontera)  VISIT_COMPILER_DEFINE=(--define 'is_gcc132 1') ;;
     ls6)       VISIT_COMPILER_DEFINE=(--define 'is_intel241 1') ;;
     stampede3) VISIT_COMPILER_DEFINE=(--define 'is_intel240 1') ;;  # STALE, see TODO above
-    vista)     VISIT_COMPILER_DEFINE=(--define 'is_gcc132 1') ;;
+    vista)     VISIT_COMPILER_DEFINE=(--define 'is_gcc142 1') ;;  # see MPI-tree note below
     *)         echo "ERROR: no VISIT_COMPILER_DEFINE mapping for SYSTEM=$SYSTEM"; exit 1 ;;
+esac
+
+# Compiler flag for the MPI-linked packages' tree (VisIt, paraview-osmesa)
+# on vista: is_gcc142 (-> gcc14/openmpi5), not is_gcc132 (2026-09-30).
+# They're built with gcc/13.2.0 but link openmpi/5.0.5, which lives in the
+# gcc14 tree and puts gcc14/openmpi5 (not gcc13/openmpi5) on MODULEPATH --
+# gcc13/openmpi5 is only reachable via openmpi/5.0.11, so the old tag made
+# them invisible. gcc/13.2.0 and gcc/15.1.0 both also put the gcc14 tree
+# on MODULEPATH, so these show up under any of the three gccs once
+# openmpi/5.0.5 (plain or CUDA) is loaded.
+case "$SYSTEM" in
+    vista) PVO_COMPILER_DEFINE=(--define 'is_gcc142 1') ;;
+    *)     PVO_COMPILER_DEFINE=("${COMPILER_DEFINE[@]}") ;;
 esac
 
 # MPI tag -- paraview-osmesa and VisIt
@@ -169,7 +182,7 @@ build_vtk() {
 build_paraview() {
     echo "[build-vis-rpms] === ParaView ($SYSTEM) ==="
     build_one paraview6-tar.spec        "paraview-install-${SYSTEM}.tar.gz"        "${COMPILER_DEFINE[@]}"
-    build_one paraview6-osmesa-tar.spec "paraview-osmesa-install-${SYSTEM}.tar.gz" "${COMPILER_DEFINE[@]}" "${MPI_DEFINE[@]}"
+    build_one paraview6-osmesa-tar.spec "paraview-osmesa-install-${SYSTEM}.tar.gz" "${PVO_COMPILER_DEFINE[@]}" "${MPI_DEFINE[@]}"
 }
 build_visit() {
     echo "[build-vis-rpms] === VisIt ($SYSTEM) ==="
