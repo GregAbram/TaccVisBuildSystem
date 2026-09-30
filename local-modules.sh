@@ -248,6 +248,16 @@ case "$SYSTEM" in
     vista)     _LM_VISIT_RUNTIME=(gcc/13.2.0 openmpi/5.0.5) ;;
 esac
 
+# vista's real VisIt/paraview-osmesa modulefiles load nothing (2026-09-30):
+# they sit in gcc14/openmpi5, visible only once a gcc and openmpi/5.0.5 are
+# loaded. Mimic that without swapping out a compiler/MPI the caller already
+# has (a gcc/14.2.0 or 15.1.0 user keeps it): load _LM_VISIT_RUNTIME only
+# when no MPI family is loaded yet.
+_lm_load_vista_mpi_prereqs() {
+    [[ -n "${LMOD_FAMILY_MPI:-}" ]] && return 0
+    module load "${_LM_VISIT_RUNTIME[@]}"
+}
+
 _lm_pkgdir() {
     # For the gcc-tree-only packages (paraview, paraview-osmesa).
     # $1 = pkg_base_name  $2 = version
@@ -344,8 +354,12 @@ case "$_LM_APP" in
         # variant).
         _LM_DIR="${OPT_DIR}/apps/${_LM_PVO_COMP}/${_LM_MPI_TAG}/paraview-osmesa/6.1.1"
         [[ -d "$_LM_DIR" ]] || echo "[local-modules.sh] WARNING: $_LM_DIR does not exist"
-        module load "$_LM_MPI"
-        _lm_load_qt6_compiler
+        if [[ "$SYSTEM" == "vista" ]]; then
+            _lm_load_vista_mpi_prereqs
+        else
+            module load "$_LM_MPI"
+            _lm_load_qt6_compiler
+        fi
         export PATH="$_LM_DIR/bin:$PATH"
         export QT_QPA_FONTDIR="$_LM_QT_FONTDIR"
         _lm_export_common PARAVIEW_OSMESA "$_LM_DIR" lib
@@ -382,7 +396,11 @@ case "$_LM_APP" in
         # order here fixes it without touching the module-load ordering
         # above (still load()s VisIt's own RUNTIME_MODULES before sourcing
         # qt6, so qt6 picks up VisIt's compiler tree).
-        module load "${_LM_VISIT_RUNTIME[@]}"
+        if [[ "$SYSTEM" == "vista" ]]; then
+            _lm_load_vista_mpi_prereqs
+        else
+            module load "${_LM_VISIT_RUNTIME[@]}"
+        fi
         source "${BASH_SOURCE[0]}" qt6
         _LM_DIR="${OPT_DIR}/apps/${_LM_VISIT_COMP}/${_LM_MPI_TAG}/visit/3.5.0"
         [[ -d "$_LM_DIR" ]] || echo "[local-modules.sh] WARNING: $_LM_DIR does not exist"
