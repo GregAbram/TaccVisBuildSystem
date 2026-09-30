@@ -92,6 +92,17 @@ Group: System Environment/Base
 %global _python_bytecompile_errors_terminate_build 0
 
 %package %{PACKAGE}
+# No automatic Requires/Provides (2026-09-30). The payload's dependencies
+# come from the module tree (compiler, MPI, qt6) plus the explicit
+# Requires: listed here. Auto-generated ones made vista's VisIt/ParaView
+# RPMs uninstallable: the build-tree python3.13 from pip3's shebang,
+# /bin/ksh, x86-64 glibc versions from VisIt's prebuilt makemili_driver_ser,
+# and bundled libs (libispcrt, libQt6*) that rpm never counts as provided
+# because they're mode 644. AutoProv off also keeps bundled copies of
+# system libs (libz, libpng, ...) from being offered to dnf as providers.
+# Must be in this subpackage's own header -- the main preamble's tag doesn't
+# reach subpackages (checked with rpmbuild 4.16).
+AutoReqProv: no
 Summary: ParaView 6.1 GUI local binary install
 Group: System Environment/Base
 # xcb-util/xkbcommon-x11 runtime deps for the bundled Qt6 xcb platform
