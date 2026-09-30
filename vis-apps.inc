@@ -1,7 +1,7 @@
 # vis-apps.inc — shared per-system compiler-selection table for TACC's
 # visualization tar-based RPM specs.
 #
-# %include'd inside %install (after $TACC_SYSTEM is set) by
+# Included inside the install section (after $TACC_SYSTEM is set) by
 # paraview6-tar.spec and paraview6-osmesa-tar.spec -- both need the
 # same answer to "which compiler module (or already-loaded ABI-compatible
 # alternate) satisfies this package's gcc/13.2.0-built runtime dependency
