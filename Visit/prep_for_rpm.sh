@@ -81,7 +81,8 @@ mkdir -p "$OUTDIR" "$STAGE_ROOT"
 # no patchelf growth/alignment risk. Other systems keep their MPI entry
 # (verified that way on ls6).
 REPO_ROOT="$(realpath "$HERE/..")"
-STRIP_RPATH_RE="^/work|^${REPO_ROOT}(/|\$)"
+BUILD_TREE_RE="^/work|^${REPO_ROOT}(/|\$)"
+STRIP_RPATH_RE="$BUILD_TREE_RE"
 [[ "$SYSTEM" == "vista" ]] && STRIP_RPATH_RE="${STRIP_RPATH_RE}|^/opt/apps/[^/]+(/cuda[0-9]+)?/openmpi/"
 echo "[prep_for_rpm] stripping RPATH entries matching: $STRIP_RPATH_RE"
 
@@ -192,8 +193,27 @@ clean_rpaths() {
         rp=$(patchelf --print-rpath "$f" 2>/dev/null) || continue
 
         if tr ':' '\n' <<<"$rp" | grep -qE "$STRIP_RPATH_RE"; then
+            local had_build=0 bl
+            tr ':' '\n' <<<"$rp" | grep -qE "$BUILD_TREE_RE" && had_build=1
             rp=$(tr ':' '\n' <<<"$rp" | { grep -vE "$STRIP_RPATH_RE" || true; } | paste -sd: -)
-            echo "    stripped build-tree/MPI entry: ${f#$dir/}"
+            # A build-tree entry may have been this file's only route to the
+            # bundle's own lib/ (mpi4py's MPI.so had just $ORIGIN = its own
+            # dir, and found libvtkCommonCore etc. only via the absolute
+            # build-tree install/lib -- i.e. the RPM silently depended on
+            # the build tree still existing). Replace it with the
+            # $ORIGIN-relative path to lib/ -- always shorter than the
+            # absolute entry it replaces, so still an in-place edit.
+            if [[ "$had_build" -eq 1 ]]; then
+                reldir="${f%/*}"; reldir="${reldir#$dir}"; reldir="${reldir#/}"
+                up=""
+                if [[ -n "$reldir" ]]; then
+                    depth=$(awk -F/ '{print NF}' <<<"$reldir")
+                    for ((i = 0; i < depth; i++)); do up="../$up"; done
+                fi
+                bl="\$ORIGIN/${up}lib"
+                case ":$rp:" in *":$bl:"*) ;; *) rp="${rp:+$rp:}$bl" ;; esac
+            fi
+            echo "    stripped build-tree/MPI entry: ${f#$dir/} -> [$rp]"
             set_rpath_verified "$f" "$rp" "$errfile"
         fi
 

@@ -70,7 +70,8 @@ mkdir -p "$OUTDIR" "$STAGE_ROOT"
 # no patchelf growth/alignment risk. Other systems keep their MPI entry
 # (verified that way on ls6).
 REPO_ROOT="$(realpath "$HERE/..")"
-STRIP_RPATH_RE="^/work|^${REPO_ROOT}(/|\$)"
+BUILD_TREE_RE="^/work|^${REPO_ROOT}(/|\$)"
+STRIP_RPATH_RE="$BUILD_TREE_RE"
 [[ "$SYSTEM" == "vista" ]] && STRIP_RPATH_RE="${STRIP_RPATH_RE}|^/opt/apps/[^/]+(/cuda[0-9]+)?/openmpi/"
 echo "[prep_for_rpm] stripping RPATH entries matching: $STRIP_RPATH_RE"
 
@@ -156,8 +157,27 @@ clean_rpaths() {
         rp=$(patchelf --print-rpath "$f" 2>/dev/null) || continue
 
         if tr ':' '\n' <<<"$rp" | grep -qE "$STRIP_RPATH_RE"; then
+            local had_build=0 bl
+            tr ':' '\n' <<<"$rp" | grep -qE "$BUILD_TREE_RE" && had_build=1
             rp=$(tr ':' '\n' <<<"$rp" | { grep -vE "$STRIP_RPATH_RE" || true; } | paste -sd: -)
-            echo "    stripped build-tree/MPI entry: ${f#$dir/}"
+            # A build-tree entry may have been this file's only route to the
+            # bundle's own lib/ (mpi4py's MPI.so had just $ORIGIN = its own
+            # dir, and found libvtkCommonCore etc. only via the absolute
+            # build-tree install/lib -- i.e. the RPM silently depended on
+            # the build tree still existing). Replace it with the
+            # $ORIGIN-relative path to lib/ -- always shorter than the
+            # absolute entry it replaces, so still an in-place edit.
+            if [[ "$had_build" -eq 1 ]]; then
+                reldir="${f%/*}"; reldir="${reldir#$dir}"; reldir="${reldir#/}"
+                up=""
+                if [[ -n "$reldir" ]]; then
+                    depth=$(awk -F/ '{print NF}' <<<"$reldir")
+                    for ((i = 0; i < depth; i++)); do up="../$up"; done
+                fi
+                bl="\$ORIGIN/${up}lib"
+                case ":$rp:" in *":$bl:"*) ;; *) rp="${rp:+$rp:}$bl" ;; esac
+            fi
+            echo "    stripped build-tree/MPI entry: ${f#$dir/} -> [$rp]"
             set_rpath_verified "$f" "$rp"
         fi
 
@@ -241,6 +261,25 @@ unbundle_shared_deps() {
     rm -f "$libdir"/libstdc++.so* "$libdir"/libgcc_s.so* "$libdir"/libssp.so*
 }
 
+# unbundle_mpi_stack DIR -- paraview-osmesa on vista only (2026-09-30):
+# fixup_bundle swept the whole openmpi/5.0.5 stack it linked (libmpi,
+# libopen-pal, libpmix, hwloc, libevent) plus UCX 1.20/UCC into lib/.
+# Nothing loads them -- the executables' RUNPATH lets the openmpi module's
+# LD_LIBRARY_PATH win (checked with LD_DEBUG for pvbatch/pvpython/pvserver)
+# -- but a second MPI in lib/ is a trap. Outside the stack itself, only
+# libmpi (78 files) and UCX (adios2_core) are NEEDed, and the openmpi
+# module (depends_on ucx) supplies both. Not paraview-install: it has no
+# MPI module and its adios2 needs the bundled UCX.
+unbundle_mpi_stack() {
+    local libdir="$1/lib"
+    [[ -d "$libdir" ]] || return 0
+    echo "  un-bundling the MPI stack (libmpi/open-pal/pmix/hwloc/libevent/UCX/UCC -- from the openmpi module)"
+    rm -f "$libdir"/libmpi.so* "$libdir"/libopen-pal.so* "$libdir"/libpmix.so* \
+          "$libdir"/libhwloc.so* "$libdir"/libevent_core*.so* "$libdir"/libevent_pthreads*.so* \
+          "$libdir"/libucc.so* "$libdir"/libucm.so* "$libdir"/libucp.so* \
+          "$libdir"/libucs.so* "$libdir"/libuct.so*
+}
+
 # package NAME SRCDIR SENTINEL — stage, clean, tar
 package() {
     local name="$1" srcdir="$2" sentinel="$3"
@@ -256,6 +295,7 @@ package() {
     cp -a "$srcdir" "$stage"
 
     unbundle_shared_deps "$stage"
+    [[ "$SYSTEM" == "vista" && "$name" == "paraview-osmesa-install" ]] && unbundle_mpi_stack "$stage"
 
     echo "  stripping vestigial /work RPATH entries..."
     clean_rpaths "$stage" "$srcdir"
