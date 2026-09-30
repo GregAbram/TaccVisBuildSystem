@@ -1,12 +1,13 @@
 #!/bin/bash
 # copyout.sh — copy every staged tarball + spec (produced by stage-rpm.sh's
 # <Project>/rpm-tarballs/) into the real system RPM build tree's
-# SOURCES/SPECS, fix ownership to build:build, and drop build-vis-rpms.sh
-# alongside them in SPECS.
+# SOURCES/SPECS, and drop build-vis-rpms.sh alongside them in SPECS.
 #
-# Must be run from an ID with write access to the system RPM build dir
-# (RPMDIR below) and permission to chown to build:build -- typically not
-# the same ID that ran build.sh/stage-rpm.sh.
+# Must be run as the ID that owns the system RPM build dir (RPMDIR below;
+# root:root on vista) -- typically not the same ID that ran
+# build.sh/stage-rpm.sh. Copied files get that ID's ownership, matching
+# what's already there; no chown (there is no "build" user on vista, and
+# under set -e a failed chown would abort the copy after the first file).
 #
 # Usage:
 #   bash copyout.sh [topdir]
@@ -46,12 +47,10 @@ for i in $(find . -maxdepth 4 -iname '*tarball*' -type d); do
     for j in "$i"/*.gz; do
         [[ -e "$j" ]] || continue
         cp -v "$j" "$SOURCES/"
-        chown build:build "$SOURCES/$(basename "$j")"
     done
     for j in "$i"/*.spec; do
         [[ -e "$j" ]] || continue
         cp -v "$j" "$SPECS/"
-        chown build:build "$SPECS/$(basename "$j")"
     done
     # vis-apps.inc (staged alongside qt6/paraview's spec by stage-rpm.sh) --
     # qt6-tar.spec/paraview6-tar.spec/paraview6-osmesa-tar.spec %include it,
@@ -60,9 +59,7 @@ for i in $(find . -maxdepth 4 -iname '*tarball*' -type d); do
     for j in "$i"/*.inc; do
         [[ -e "$j" ]] || continue
         cp -v "$j" "$SPECS/"
-        chown build:build "$SPECS/$(basename "$j")"
     done
 done
 
 cp -v build-vis-rpms.sh "$SPECS/"
-chown build:build "$SPECS/build-vis-rpms.sh"
