@@ -108,6 +108,10 @@ cmake "$SRC" \
   -DENABLE_paraviewweb=ON \
   -DENABLE_pythonwslinkasync=ON \
   -Dparaview_additional_python_modules=wslink \
+  -DENABLE_numpy=ON \
+  -DENABLE_scipy=ON \
+  -DENABLE_matplotlib=ON \
+  -DENABLE_pythonpandas=ON \
   -DENABLE_cuda=ON \
   -DUSE_NONFREE_COMPONENTS=ON \
   -DENABLE_visrtx=OFF \
