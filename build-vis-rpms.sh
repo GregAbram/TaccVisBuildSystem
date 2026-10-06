@@ -128,6 +128,16 @@ case "$SYSTEM" in
     *)     PVO_COMPILER_DEFINE=("${COMPILER_DEFINE[@]}") ;;
 esac
 
+# ParaView GUI's tree follows paraview-osmesa's on vista (2026-10-06): no
+# MPI of its own, but gcc/14.2.0 only puts the gcc14 tree on MODULEPATH
+# (gcc/13.2.0 puts both gcc13 and gcc14), so in gcc13 it was invisible to
+# gcc/14.2.0 users and split from paraview-osmesa. Its qt6 dependency is
+# RPM-built into gcc14 too (VIS_TREES).
+case "$SYSTEM" in
+    vista) PV_COMPILER_DEFINE=(--define 'is_gcc142 1') ;;
+    *)     PV_COMPILER_DEFINE=("${COMPILER_DEFINE[@]}") ;;
+esac
+
 # MPI tag -- paraview-osmesa and VisIt
 # (2026-08-11: visit-tar.spec now includes mpi-defines.inc too, since VisIt
 # links the site's own MPI module for engine_par rather than bundling one --
@@ -181,7 +191,7 @@ build_vtk() {
 }
 build_paraview() {
     echo "[build-vis-rpms] === ParaView ($SYSTEM) ==="
-    build_one paraview6-tar.spec        "paraview-install-${SYSTEM}.tar.gz"        "${COMPILER_DEFINE[@]}"
+    build_one paraview6-tar.spec        "paraview-install-${SYSTEM}.tar.gz"        "${PV_COMPILER_DEFINE[@]}"
     build_one paraview6-osmesa-tar.spec "paraview-osmesa-install-${SYSTEM}.tar.gz" "${PVO_COMPILER_DEFINE[@]}" "${MPI_DEFINE[@]}"
 }
 build_visit() {

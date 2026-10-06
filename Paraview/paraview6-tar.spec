@@ -296,6 +296,19 @@ touch $RPM_BUILD_ROOT/%{MODULE_DIR}/.tacc_module_canary
 # $VISAPPS_COMPILER / $VISAPPS_COMPILER_ISLOADED_CHECK.
 %include vis-apps.inc
 
+# vista (2026-10-06): installed into gcc14 (build-vis-rpms.sh's
+# PV_COMPILER_DEFINE), only on MODULEPATH once gcc/13.2.0, 14.2.0 or 15.1.0
+# is loaded -- all enough for this gcc/13.2.0 build's libstdc++/libssp --
+# so skip the compiler guard, which would swap gcc/14.2.0 users to 13.2.0.
+# Same as paraview6-osmesa-tar.spec's vista modulefile.
+if [ "$TACC_SYSTEM" = "vista" ]; then
+  PV_COMPILER_DEPENDS="-- (no compiler dependency on this system: the gcc14 tree is only visible with a gcc loaded)"
+else
+  PV_COMPILER_DEPENDS="if not ($VISAPPS_COMPILER_ISLOADED_CHECK) then
+    depends_on(\"$VISAPPS_COMPILER\")
+end"
+fi
+
 cat > $RPM_BUILD_ROOT/%{MODULE_DIR}/%{MODULE_FILENAME} << EOF
 
 local help_msg=[[
@@ -331,9 +344,7 @@ local pkg_dir           = "%{INSTALL_DIR}"
 -- depends_on() does: it only unloads what it actually loaded on paraview's
 -- behalf, leaving anything you loaded yourself alone. See
 -- Paraview/RPM-PACKAGING-NOTES.md.
-if not ($VISAPPS_COMPILER_ISLOADED_CHECK) then
-    depends_on("$VISAPPS_COMPILER")
-end
+$PV_COMPILER_DEPENDS
 depends_on("qt6")
 
 family("%{pkg_base_name}")

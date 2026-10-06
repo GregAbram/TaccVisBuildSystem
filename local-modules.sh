@@ -225,10 +225,11 @@ esac
 # paraview-osmesa's comp_fam_ver -- the gcc tree everywhere except vista,
 # where it and VisIt are packaged is_gcc142 -> gcc14 (2026-09-30): they
 # link openmpi/5.0.5, which lives in the gcc14 tree and puts gcc14/openmpi5
-# on MODULEPATH (build-vis-rpms.sh's PVO_COMPILER_DEFINE comment).
+# on MODULEPATH (build-vis-rpms.sh's PVO_COMPILER_DEFINE comment). The
+# ParaView GUI follows it on vista (2026-10-06, PV_COMPILER_DEFINE).
 case "$SYSTEM" in
-    vista) _LM_PVO_COMP=gcc14 ;;
-    *)     _LM_PVO_COMP="$_LM_COMP" ;;
+    vista) _LM_PVO_COMP=gcc14; _LM_PV_COMP=gcc14 ;;
+    *)     _LM_PVO_COMP="$_LM_COMP"; _LM_PV_COMP="$_LM_COMP" ;;
 esac
 
 echo _LM_VISIT_COMP ${_LM_VISIT_COMP}
@@ -354,12 +355,12 @@ case "$_LM_APP" in
         # unbundle_shared_deps()), so this now needs the same qt6 source +
         # explicit compiler load VTK's case already does, rather than
         # relying on a private bundled copy.
-        # ParaView is installed only in the gcc tree, so (like Lmod) it's
-        # only reachable with gcc/13.2.0 loaded -- make sure the qt6 source
-        # below resolves to that same tree.
+        # ParaView is installed in one gcc tree ($_LM_PV_COMP: gcc14 on
+        # vista) -- make sure the qt6 source below resolves to that same
+        # tree.
         _lm_load_qt6_compiler
-        LM_TREE="$_LM_COMP" source "${BASH_SOURCE[0]}" qt6
-        _LM_DIR="$(_lm_pkgdir paraview 6.1.1)"
+        LM_TREE="$_LM_PV_COMP" source "${BASH_SOURCE[0]}" qt6
+        _LM_DIR="${OPT_DIR}/apps/${_LM_PV_COMP}/paraview/6.1.1"
         [[ -d "$_LM_DIR" ]] || echo "[local-modules.sh] WARNING: $_LM_DIR does not exist"
         _lm_load_qt6_compiler
         export PATH="$_LM_DIR/bin:$PATH"

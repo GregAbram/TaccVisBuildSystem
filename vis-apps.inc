@@ -20,7 +20,10 @@
 # unnecessary. ParaView is installed only in the gcc13_2 tree, so under
 # the same logic its guard here can never fire either (gcc/13.2.0 is
 # always loaded when its modulefile is visible) -- harmless, but a
-# candidate for removal. Note the ls6 list lacks intel/26.1.
+# candidate for removal. Except on vista, where both ParaView variants
+# live in the gcc14 tree (2026-10-06) and their specs skip this guard
+# instead -- there it would swap gcc/14.2.0 users to 13.2.0. Note the ls6
+# list lacks intel/26.1.
 #
 # NOT used by visit-tar.spec: VisIt's own per-system runtime-module set
 # (RUNTIME_MODULES) solves a different problem -- replicating the exact
