@@ -100,22 +100,41 @@ ParaView itself asked for, though — `sqlite`'s own comment says it's needed fo
 fontconfig", and `ffi` is CPython's standard `_ctypes` build dependency. They're
 transitive needs of Qt/fontconfig/Python, not ParaView.
 
+**Python is built here too.** `libpython3.12.so.1.0`, the stdlib under
+`lib/python3.12/` and `pvpython`'s interpreter are CPython 3.12.7 compiled from source
+by the superbuild. No `pv.bld`/`pvo.bld` sets `USE_SYSTEM_python3`, so it's OFF, and on
+Linux the superbuild uses `superbuild/projects/apple-unix/python3.cmake`, a real source
+build. Optional Python packages (numpy, scipy, ... -- `ENABLE_<name>`) are built against
+it and bundled into `lib/python3.12/site-packages` the same way.
+
+**Correction (2026-10-06):** this doc used to list `libpython3.12.so.1.0` below as a
+direct copy of the TACC `python/3.12.11` module's library, citing `python3.cmake`'s
+`MUST_USE_SYSTEM`. That was wrong, the same way as the sqlite/ffi/libuuid claim above:
+the generic `superbuild/projects/python3.cmake` is `MUST_USE_SYSTEM`, but on Linux the
+`apple-unix/` override replaces it. Confirmed on vista: the superbuild's `python3/src`
+holds Python 3.12.7, the build log shows `Performing download step ... for 'python3'`,
+`vista.env` loads no Python module at all, and `pvpython` reports
+`3.12.7 ... [GCC 13.2.0]`, not 3.12.11. The stampede3/ls6 `.env`s do load
+`python/3.12.11`, but their `.bld`s don't set `USE_SYSTEM_python3` either, so they
+should bundle the superbuild's own 3.12.7 as well -- not yet checked on those systems
+(`grep USE_SYSTEM_python3 <build dir>/CMakeCache.txt`, `pvpython -c "import sys;
+print(sys.version)"`).
+
 **Not built here — bundled copies of externally-provided libraries:**
 
 | Library | Origin |
 |---|---|
 | `libQt6*.so.6` (11 files) | Built by this repo's separate **Qt6** sub-build (`Qt6/build.sh`), not by paraview-superbuild itself — a different build pipeline with its own update cadence. |
-| `libpython3.12.so.1.0` | Direct copy of the TACC `python/3.12.11` module's own library — `python3.cmake` is hardcoded `MUST_USE_SYSTEM`, it never builds Python from source. |
 | 7 XCB/xkbcommon libs | Deliberately `rpm2cpio`-extracted by `setup_deps.sh` — already covered above, intentional. |
 
 **Why this matters for packaging:** these aren't reproducible from this repo's own build
-machinery — they're frozen snapshots of whatever TACC module/toolchain version happened
-to be active on the build box at build time (`python/3.12.11`, `gcc/13.2.0`'s bundled
-libs). Fine for the portability goal (that's the point of bundling), but two follow-ups
-worth doing before shipping:
+machinery — they're frozen snapshots of whatever toolchain version happened to be
+active on the build box at build time (`gcc/13.2.0`'s bundled libs). Fine for the
+portability goal (that's the point of bundling), but two follow-ups worth doing before
+shipping:
 
 1. Record which module versions these came from somewhere in the RPM spec/changelog,
-   since rebuilding against a different `python`/`gcc` module would silently change
+   since rebuilding against a different `gcc` module would silently change
    what's bundled without any corresponding version bump in this repo's own history.
 2. These won't get upstream security patches the way a real module dependency would —
    worth a line in the module's help text or packaging notes, same spirit as the XCB
