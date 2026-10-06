@@ -355,14 +355,23 @@ case "$_LM_APP" in
         # unbundle_shared_deps()), so this now needs the same qt6 source +
         # explicit compiler load VTK's case already does, rather than
         # relying on a private bundled copy.
-        # ParaView is installed in one gcc tree ($_LM_PV_COMP: gcc14 on
-        # vista) -- make sure the qt6 source below resolves to that same
-        # tree.
-        _lm_load_qt6_compiler
-        LM_TREE="$_LM_PV_COMP" source "${BASH_SOURCE[0]}" qt6
+        # ParaView is installed in one gcc tree ($_LM_PV_COMP).
+        if [[ "$SYSTEM" == "vista" ]]; then
+            # vista (2026-10-06): gcc14 tree, and the real modulefile loads
+            # no compiler -- visible under gcc/13.2.0, 14.2.0 or 15.1.0,
+            # with depends_on("qt6") resolving in the loaded compiler's
+            # tree. Keep the caller's compiler; load gcc/13.2.0 only if
+            # none is loaded (same idea as _lm_load_vista_mpi_prereqs).
+            [[ -n "${LMOD_FAMILY_COMPILER:-}" ]] || module load gcc/13.2.0
+            source "${BASH_SOURCE[0]}" qt6 || { unset _LM_APP _LM_HERE; return 1 2>/dev/null || exit 1; }
+        else
+            # Make sure the qt6 source below resolves to ParaView's tree.
+            _lm_load_qt6_compiler
+            LM_TREE="$_LM_PV_COMP" source "${BASH_SOURCE[0]}" qt6
+        fi
         _LM_DIR="${OPT_DIR}/apps/${_LM_PV_COMP}/paraview/6.1.1"
         [[ -d "$_LM_DIR" ]] || echo "[local-modules.sh] WARNING: $_LM_DIR does not exist"
-        _lm_load_qt6_compiler
+        [[ "$SYSTEM" == "vista" ]] || _lm_load_qt6_compiler
         export PATH="$_LM_DIR/bin:$PATH"
         # No LD_LIBRARY_PATH for ParaView's own libs -- $ORIGIN-relative
         # RUNPATH (clean_rpaths()). Qt6's LD_LIBRARY_PATH, already set by
