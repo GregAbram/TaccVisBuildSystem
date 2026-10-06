@@ -106,6 +106,10 @@ cmake "$SRC" \
   -DENABLE_paraviewweb=ON \
   -DENABLE_pythonwslinkasync=ON \
   -Dparaview_additional_python_modules=wslink \
+  -DENABLE_numpy=ON \
+  -DENABLE_scipy=ON \
+  -DENABLE_matplotlib=ON \
+  -DENABLE_pythonpandas=ON \
   -DPARAVIEW_EXTRA_CMAKE_ARGUMENTS="-DVTK_MODULE_ENABLE_VTK_GUISupportQtHelp=NO" \
   2>&1 | tee cfg.out
 
