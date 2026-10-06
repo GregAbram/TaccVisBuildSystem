@@ -1,8 +1,8 @@
 # vis-apps.inc — shared per-system compiler-selection table for TACC's
 # visualization tar-based RPM specs.
 #
-# %include'd inside PERCENTinstall (after $TACC_SYSTEM is set) by qt6-tar.spec,
-# paraview6-tar.spec, and paraview6-osmesa-tar.spec -- all three need the
+# Included inside the install section (after $TACC_SYSTEM is set) by
+# paraview6-tar.spec and paraview6-osmesa-tar.spec -- both need the
 # same answer to "which compiler module (or already-loaded ABI-compatible
 # alternate) satisfies this package's gcc/13.2.0-built runtime dependency
 # (libstdc++/libgcc_s/libssp)". Previously three hand-copied case
@@ -13,8 +13,17 @@
 # is already loaded) and $VISAPPS_COMPILER_ISLOADED_CHECK (a Lua
 # isloaded()-based boolean expression used to skip that load when an
 # already-loaded compiler already covers the need via a strict ABI-superset
-# libstdc++ -- see qt6-tar.spec's own comment for the full reasoning, and
-# Paraview/RPM-PACKAGING-NOTES.md).
+# libstdc++ -- see Paraview/RPM-PACKAGING-NOTES.md).
+#
+# 2026-09-25: qt6-tar.spec no longer uses this -- qt6 (like vtk) is now
+# RPM-built into each compiler tree, which makes a compiler guard
+# unnecessary. ParaView is installed only in the gcc13_2 tree, so under
+# the same logic its guard here can never fire either (gcc/13.2.0 is
+# always loaded when its modulefile is visible) -- harmless, but a
+# candidate for removal. Except on vista, where both ParaView variants
+# live in the gcc14 tree (2026-10-06) and their specs skip this guard
+# instead -- there it would swap gcc/14.2.0 users to 13.2.0. Note the ls6
+# list lacks intel/26.1.
 #
 # NOT used by visit-tar.spec: VisIt's own per-system runtime-module set
 # (RUNTIME_MODULES) solves a different problem -- replicating the exact

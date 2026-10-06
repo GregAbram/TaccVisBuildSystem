@@ -154,31 +154,41 @@ for SYSTEM in frontera ls6 stampede3 vista; do
 
     # Build dir doesn't exist → all targets not started
     if [[ ! -d "$B" ]]; then
-        printf "  ${DIM}[ ] %-28s not started${NC}\n" "vtk (GUI)"
-        printf "  ${DIM}[ ] %-28s not started${NC}\n" "vtk-osmesa"
-        (( total += 2 ))
+        printf "  ${DIM}[ ] %-28s not started${NC}\n" "vtk"
+        (( total += 1 ))
+        if [[ -d "$HERE/$SYSTEM/vtk-osmesa" ]]; then
+            printf "  ${DIM}[ ] %-28s not started${NC}\n" "vtk-osmesa"
+            (( total += 1 ))
+        fi
         continue
     fi
 
-    # VTK GUI variant
+    # VTK (single serial package since the 2026-09-25 redesign)
     VTK_BUILD="$B/vtk/vtk-build"
-    check_build "vtk (GUI)" \
+    check_build "vtk" \
         "$B/vtk-install/lib64/libvtkCommonCore-9.5.so" \
         "$VTK_BUILD" "$VTK_BUILD/mk.out" "$B/vtk.state"
 
-    # VTK OSMesa/MPI variant
-    VTKO_BUILD="$B/vtk-osmesa/vtk-build"
-    check_build "vtk-osmesa" \
-        "$B/vtk-osmesa-install/lib64/libvtkCommonCore-9.5.so" \
-        "$VTKO_BUILD" "$VTKO_BUILD/mk.out" "$B/vtk-osmesa.state"
+    # Legacy OSMesa/MPI variant -- only on systems not yet ported to the
+    # single-package redesign (ls6 has no vtk-osmesa/ dir any more; see
+    # NOTES.md "2026-09-25 redesign").
+    HAS_VTKO=0; [[ -d "$HERE/$SYSTEM/vtk-osmesa" ]] && HAS_VTKO=1
+    if [[ $HAS_VTKO -eq 1 ]]; then
+        VTKO_BUILD="$B/vtk-osmesa/vtk-build"
+        check_build "vtk-osmesa" \
+            "$B/vtk-osmesa-install/lib64/libvtkCommonCore-9.5.so" \
+            "$VTKO_BUILD" "$VTKO_BUILD/mk.out" "$B/vtk-osmesa.state"
+    fi
 
-    (( total += 2 ))
+    (( total += 1 + HAS_VTKO ))
     if [[ -f "$B/vtk.state" ]]; then
         [[ "$(cat "$B/vtk.state" 2>/dev/null)" == "done" ]] && (( done_++ ))
     else
         [[ -f "$B/vtk-install/lib64/libvtkCommonCore-9.5.so" ]] && (( done_++ ))
     fi
-    if [[ -f "$B/vtk-osmesa.state" ]]; then
+    if [[ $HAS_VTKO -eq 0 ]]; then
+        :
+    elif [[ -f "$B/vtk-osmesa.state" ]]; then
         [[ "$(cat "$B/vtk-osmesa.state" 2>/dev/null)" == "done" ]] && (( done_++ ))
     else
         [[ -f "$B/vtk-osmesa-install/lib64/libvtkCommonCore-9.5.so" ]] && (( done_++ ))

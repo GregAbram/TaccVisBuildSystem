@@ -2,35 +2,36 @@
 # prep_for_rpm.sh — Package completed VTK install trees as RPM-ready
 # Source tarballs.
 #
-# Unlike Paraview/Visit, VTK's install trees are already fully
-# $ORIGIN-relocatable as built (checked 2026-07-10 via readelf against
-# every ELF file in build/{system}/vtk-install and vtk-osmesa-install):
-#   - vtk (GUI): 0/N files with no $ORIGIN entry, 0 /work-tainted entries.
-#   - vtk-osmesa: same, except one intentional exception —
-#     lib64/python3.12/site-packages/mpi4py/MPI...so, which has a
-#     legitimate absolute RUNPATH to the site MPI install (not /work --
-#     correct HPC practice, same as Paraview's own pvserver/pvdataserver,
-#     left untouched by clean_rpaths' /work-only strip rule).
-# So clean_rpaths() below is a defensive pass (protects against a future
-# rebuild regressing this), not something known to be currently necessary.
+# Unlike Paraview/Visit, VTK's install tree is already fully
+# $ORIGIN-relocatable as built (checked 2026-07-10 via readelf: 0 files
+# with no $ORIGIN entry, 0 /work-tainted entries). So clean_rpaths() below
+# is a defensive pass (protects against a future rebuild regressing this),
+# not something known to be currently necessary.
 #
-# What DOES need handling, for vtk-osmesa specifically: libOSMesa.so is
-# dlopen'd at runtime (not linked), provided by VisIt's own private
-# Mesa/LLVM build (17.3.9/6.0.1 -- see VTK/NOTES.md and
-# stage.sh's own "install/<system>/visit-mesa/" staging, same source).
-# Bundled directly into the vtk-osmesa tarball's own lib/mesagl,lib/llvm
-# so the RPM package is self-contained rather than depending on VisIt
-# being separately installed.
+# What DOES need handling (2026-09-25 redesign -- single serial package,
+# no separate vtk-osmesa; see NOTES.md): VTK always builds its OSMesa
+# render window, but libOSMesa itself is dlopen'd at runtime
+# (vtkOSOpenGLRenderWindow.cxx: dlopen("libOSMesa.so.8") by bare name from
+# libvtkRenderingOpenGL2, whose DT_RPATH is $ORIGIN). So we bundle VisIt's
+# private Mesa 17.3.9 build's libOSMesa into lib64/ where that RPATH finds
+# it -- no LD_LIBRARY_PATH needed. Only two files are needed: libOSMesa has
+# LLVM statically linked; its sole non-system NEEDED is libglapi.so.0.
+#   - libOSMesa.so.8* -> lib64/
+#   - libglapi.so.0*  -> lib64/osmesa/ (private, NOT lib64/: system Mesa's
+#     libGLX_mesa also NEEDs libglapi.so.0 and could otherwise pick up this
+#     old Mesa 17 copy through VTK's $ORIGIN RPATH chain on X/GLX nodes)
+#   - libOSMesa gets DT_RPATH (not RUNPATH) = $ORIGIN/osmesa: RUNPATH is
+#     searched *after* LD_LIBRARY_PATH, and the python/3.12.11 module puts
+#     /usr/lib64 on LD_LIBRARY_PATH, which made libOSMesa pick up the
+#     system libglapi instead (confirmed 2026-09-25 on ls6 via LD_DEBUG).
+# Never bundle Mesa's libGL/libGLU/libswr* -- they'd shadow the vendor
+# libGL on GPU nodes.
 #
-# vtk (GUI) needs the promoted Qt6 at runtime (no RPATH pointing at it,
-# relies entirely on LD_LIBRARY_PATH -- confirmed via the same readelf
-# check: unlike Paraview, VTK's own Qt-linked libs have no absolute RPATH
-# leak at all, meaning they never had one to leak, meaning LD_LIBRARY_PATH
-# is the *only* mechanism, not just a redundant safety net). Handled by
-# vtk-tar.spec's modulefile load()ing the qt6 module, not by bundling —
-# qt6 is already its own separately-packaged shared dependency.
+# vtk needs the promoted Qt6 at runtime (no RPATH pointing at it, relies
+# on LD_LIBRARY_PATH). Handled by vtk-tar.spec's modulefile
+# depends_on("qt6"), not by bundling -- qt6 is its own package.
 #
-# Usage: bash prep_for_rpm.sh [vtk|vtk-osmesa|all]
+# Usage: bash prep_for_rpm.sh [vtk|all]
 #        SYSTEM=<name> bash prep_for_rpm.sh ...
 set -euo pipefail
 
@@ -139,32 +140,30 @@ package() {
     echo "  staging $srcdir -> $stage"
     cp -a "$srcdir" "$stage"
 
-    if [[ "$name" == "vtk-osmesa-install" ]]; then
-        # Tags VisIt's own private third_party/{mesagl,llvm} build dir --
-        # must match whatever compiler VisIt itself was actually built
-        # with on each system (visit.bld's own PYTHON_BIN_ARCH), not
-        # Qt6/ParaView/VTK's compiler. Was uniformly gcc-13.2 (+
-        # aarch64_gcc-13.2 on vista) -- stampede3 changed to gcc-16.1
-        # (2026-08-15, see Visit/stampede3/visit.bld); ls6 changed from
-        # gcc-9.4 to gcc-13.2 the same day, so the old fallback value here
-        # was actually already wrong for ls6 before that fix and only
-        # happens to be right now by coincidence.
+    if [[ "$name" == "vtk-install" ]]; then
+        # VisIt's own private third_party/mesagl build dir -- tagged with
+        # whatever compiler VisIt itself was built with (visit.bld's
+        # PYTHON_BIN_ARCH), not VTK's. ls6's VisIt is intel/24.1, whose gcc
+        # backend is 13.2 -> gcc-13.2 tag.
         case "$SYSTEM" in
             vista)      MESA_ARCH="linux-aarch64_gcc-13.2" ;;
             stampede3)  MESA_ARCH="linux-x86_64_gcc-16.1" ;;
             *)          MESA_ARCH="linux-x86_64_gcc-13.2" ;;
         esac
-        MESA_SRC="$HERE/../Visit/build/$SYSTEM/third_party/mesagl/17.3.9/$MESA_ARCH"
-        LLVM_SRC="$HERE/../Visit/build/$SYSTEM/third_party/llvm/6.0.1/$MESA_ARCH"
-        if [[ -d "$MESA_SRC" && -d "$LLVM_SRC" ]]; then
-            echo "  bundling VisIt's private Mesa/LLVM (libOSMesa.so provider, dlopen'd at runtime)"
-            mkdir -p "$stage/mesagl" "$stage/llvm"
-            cp -a "$MESA_SRC/." "$stage/mesagl/"
-            cp -a "$LLVM_SRC/." "$stage/llvm/"
-        else
-            echo "  WARNING: VisIt's Mesa/LLVM not found at $MESA_SRC / $LLVM_SRC"
-            echo "           vtk-osmesa's OSMesa-dependent rendering will not work at runtime"
+        MESA_LIB="$HERE/../Visit/build/$SYSTEM/third_party/mesagl/17.3.9/$MESA_ARCH/lib"
+        if [[ ! -e "$MESA_LIB/libOSMesa.so.8" || ! -e "$MESA_LIB/libglapi.so.0" ]]; then
+            echo "  ERROR: libOSMesa.so.8/libglapi.so.0 not found in $MESA_LIB"
+            echo "         Build VisIt first (its build_visit produces this Mesa)."
+            exit 1
         fi
+        echo "  bundling libOSMesa (lib64/) + libglapi (lib64/osmesa/) from $MESA_LIB"
+        mkdir -p "$stage/lib64/osmesa"
+        cp -a "$MESA_LIB"/libOSMesa.so.8* "$stage/lib64/"
+        cp -a "$MESA_LIB"/libglapi.so.0* "$stage/lib64/osmesa/"
+        local osm; osm="$(readlink -f "$stage/lib64/libOSMesa.so.8")"
+        patchelf --force-rpath --set-rpath '$ORIGIN/osmesa' "$osm"
+        [[ "$(patchelf --print-rpath "$osm")" == '$ORIGIN/osmesa' ]] || {
+            echo "  ERROR: could not set RPATH on $osm"; exit 1; }
     fi
 
     echo "  stripping vestigial /work RPATH entries + backfilling \$ORIGIN (defensive)..."
@@ -183,10 +182,6 @@ TARGETS="${1:-all}"
 if [[ "$TARGETS" == "vtk" || "$TARGETS" == "all" ]]; then
     package "vtk-install" "$B/vtk-install" "$B/vtk-install/bin/vtkpython"
 fi
-if [[ "$TARGETS" == "vtk-osmesa" || "$TARGETS" == "all" ]]; then
-    package "vtk-osmesa-install" "$B/vtk-osmesa-install" "$B/vtk-osmesa-install/bin/vtkpython"
-fi
-
 echo ""
 echo "[prep_for_rpm] Output tarballs in: $OUTDIR"
 ls -la "$OUTDIR"/*"-${SYSTEM}.tar.gz" 2>/dev/null || true

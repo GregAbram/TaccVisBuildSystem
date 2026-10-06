@@ -31,8 +31,18 @@
 # against without bundling their own copy, relying on Qt6's own
 # $ORIGIN-relative RPATH for Qt6's *own* binaries, but needing
 # LD_LIBRARY_PATH for anyone *else's* binaries to find libQt6*.so at all
-# (see VTK/vtk-tar.spec's modulefile, which load()s this module for
+# (see VTK/vtk-tar.spec's modulefile, which depends_on()s this module for
 # exactly that reason).
+#
+# Compiler-tree placement (2026-09-25, reverses the 2026-08-15 move to the
+# core tree): installed into every compiler tree whose gcc backend is
+# >= 13.2 -- on ls6 gcc13_2, intel24, intel26 -- one RPM per tree from the
+# same tarball, same as VTK (see VTK/NOTES.md "2026-09-25 redesign"). The
+# core-tree placement existed so gcc-built VTK/ParaView and Intel-built
+# VisIt could all reach one qt6; with a qt6 in each of those trees, every
+# consumer's depends_on("qt6") resolves in its own tree, and the modulefile
+# no longer needs its own compiler guard (which, being a hand-maintained
+# isloaded() list, would have swapped intel/26.1 out on ls6).
 #
 # Build the tarball first:
 #   cd TaccVisBuildSystem/Qt6 && bash build.sh   # if not already built
@@ -42,8 +52,8 @@
 # whatever %{tacc_system} resolves to: the host's own hostname by default,
 # or --define 'tacc_system <system>' to build against a different one)
 #
-# Typical Command-Line Example:
-# ./build_rpm.sh qt6-tar.spec
+# Typical Command-Line Example (from the real RPM tree's SPECS/):
+# bash build-vis-rpms.sh qt6
 
 Summary: Qt 6.8.3 install
 
@@ -60,16 +70,7 @@ Summary: Qt 6.8.3 install
 
 %include rpm-dir.inc
 
-# Deliberately NOT %include compiler-defines.inc, unlike Paraview/VTK's
-# tar specs: that include is what causes comp_fam_ver to get defined,
-# which name-defines-noreloc.inc uses to nest this package's modulefile
-# under a specific compiler's MODULEPATH tier (e.g. gcc13_2/modulefiles/qt6).
-# Qt6 needs to be reachable regardless of which compiler an application
-# built against it (paraview: gcc13.2, visit on ls6/stampede3: intel19/
-# intel240) currently has loaded, so it must sit at the top level
-# (compiler-and-MPI-independent) instead. Its own compiler-runtime need
-# is handled inside the modulefile body itself, not by tree placement --
-# see the load(...) block below.
+%include compiler-defines.inc
 
 # Which TACC system this tarball/RPM is for -- defaults to the build host's
 # own hostname (matching the hostname-sniffing already done at PERCENTinstall
@@ -117,6 +118,17 @@ Group: System Environment/Base
 %global _python_bytecompile_errors_terminate_build 0
 
 %package %{PACKAGE}
+# No automatic Requires/Provides (2026-09-30). The payload's dependencies
+# come from the module tree (compiler, MPI, qt6) plus the explicit
+# Requires: listed here. Auto-generated ones made vista's VisIt/ParaView
+# RPMs uninstallable: the build-tree python3.13 from pip3's shebang,
+# /bin/ksh, x86-64 glibc versions from VisIt's prebuilt makemili_driver_ser,
+# and bundled libs (libispcrt, libQt6*) that rpm never counts as provided
+# because they're mode 644. AutoProv off also keeps bundled copies of
+# system libs (libz, libpng, ...) from being offered to dnf as providers.
+# Must be in this subpackage's own header -- the main preamble's tag doesn't
+# reach subpackages (checked with rpmbuild 4.16).
+AutoReqProv: no
 Summary: Qt 6.8.3 local binary install
 Group: System Environment/Base
 # xcb-util/xkbcommon-x11 runtime deps for Qt6's own xcb platform plugin
@@ -213,6 +225,13 @@ cp -r %{INSTALL_DIR}/* $RPM_BUILD_ROOT/%{INSTALL_DIR}/
 # if this file is missing from the shipped RPM.
 touch $RPM_BUILD_ROOT/%{INSTALL_DIR}/.tacc_install_canary
 
+# The tarball carries whatever modes the build account's umask produced
+# (077 on ls6 -> every file 600/700), and %defattr(-,...) below keeps file
+# modes as-is -- so without this the installed tree is unreadable to
+# users. Make everything world-readable, directories/executables
+# world-searchable/executable.
+chmod -R u+rwX,go+rX,go-w $RPM_BUILD_ROOT/%{INSTALL_DIR}
+
 if [ "$TVBS_MOUNTED_TMPFS" = "1" ]; then
     umount %{INSTALL_DIR}
 fi
@@ -252,29 +271,7 @@ touch $RPM_BUILD_ROOT/%{MODULE_DIR}/.tacc_module_canary
 ########### Do Not Remove #############
 #######################################
 
-# Per-system compiler Qt6 was actually built with, and what (if anything)
-# already-loaded is known to satisfy that need without an explicit load()
-# -- see Visit/{ls6,stampede3}/visit.bld for the full reasoning. Uniformly
-# gcc/13.2.0 across all four systems -- stampede3 briefly moved to
-# gcc/16.1.0 to exactly match its latest intel (intel/26.0)'s own gcc
-# backend, then reverted (2026-08-15): gcc/16.1.0 is too new to compile
-# the bundled LLVM ospray needs (real gcc-16-vs-old-LLVM incompatibility,
-# confirmed live -- "class llvm::SmallVector<char, N> has no member named
-# begin/end" even via `this->`, a known class of old-LLVM/new-gcc
-# breakage; frontera/ls6/vista build this same bundled LLVM fine under
-# gcc/13.2.0). The revert doesn't reopen the Lmod compiler-family
-# conflict this isloaded() guard exists for: intel/26.0's gcc/16.1.0
-# libstdc++ is a strict ABI superset of gcc/13.2.0's, so it still covers
-# gcc/13.2.0-built Qt6 at runtime regardless of which gcc actually built
-# it -- ls6/stampede3 each list the intel version VisIt itself load()s
-# before this module for exactly that reason (confirmed 2026-08-15
-# against both) -- frontera/vista never load intel at all (their VisIt
-# stays gcc-direct), so there's nothing to guard against there. Shared
-# with Paraview/paraview6(-osmesa)-tar.spec via vis-apps.inc instead of a
-# hand-copied case statement. Sets $VISAPPS_COMPILER /
-# $VISAPPS_COMPILER_ISLOADED_CHECK.
 TACC_SYSTEM=%{tacc_system}
-%include vis-apps.inc
 
 # DejaVu's RPM installs its fonts under a different directory name
 # depending on the OS family -- Rocky8 (ls6/vista) uses
@@ -310,34 +307,10 @@ whatis("Version: %{pkg_version}%{dbg}")
 setenv("TACC_%{MODULE_VAR}_DEBUG","1")
 %endif
 
--- Qt6 doesn't bundle its own compiler runtime (unlike Paraview/
--- paraview-osmesa, which do via fixup_bundle -- confirmed 2026-07-10:
--- neither libstdc++.so.6 nor libgcc_s.so.1 nor libssp.so.0 exist anywhere
--- under this install). Confirmed via env -i + ldd against a real built
--- libQt6Core.so.6: libssp.so.0 is completely absent system-wide, and the
--- system's own libstdc++.so.6/libgcc_s.so.1 exist but are too old
--- (GLIBCXX_3.4.30/GCC_12.0.0 not found) -- this genuinely needs
--- $VISAPPS_COMPILER loaded, not just at build time.
---
--- Guarded, not unconditional (2026-08-15): TACC compiler modules are
--- mutually exclusive via family("compiler"), so an unconditional load()
--- here would silently swap out an already-loaded, ABI-compatible Intel
--- compiler rather than add to it -- exactly the situation VisIt on
--- ls6/stampede3 runs under, since it load()s its own Intel compiler
--- before load()ing this module. Confirmed directly that those Intel
--- compilers already carry $VISAPPS_COMPILER's own lib dirs on
--- LD_LIBRARY_PATH internally, so no separate load is needed when one of
--- them is already active -- only load $VISAPPS_COMPILER when neither it
--- nor a known-compatible alternative is already loaded.
---
--- depends_on(), not load() (2026-09-23): load() always unloads its target
--- when qt6 itself is unloaded, even if the target was independently
--- loaded before qt6 ever ran -- Lmod doesn't reference-count load().
--- depends_on() does: it only unloads what it actually loaded on qt6's
--- behalf, leaving anything you loaded yourself alone.
-if not ($VISAPPS_COMPILER_ISLOADED_CHECK) then
-    depends_on("$VISAPPS_COMPILER")
-end
+-- No compiler load/guard: this modulefile lives in a compiler tree
+-- (%{comp_fam_ver}), so it is only visible when a compiler with a
+-- gcc >= 13.2 runtime (libstdc++/libgcc_s/libssp, which Qt6 needs and
+-- doesn't bundle) is already loaded -- see this spec's header.
 
 -- Create environment variables.
 local pkg_dir           = "%{INSTALL_DIR}"
@@ -359,6 +332,10 @@ prepend_path(    "LD_LIBRARY_PATH",     pathJoin(pkg_dir, "lib"))
 -- exports. Set here so every qt6-loading consumer (VTK's GUI variant)
 -- inherits it transitively instead of each duplicating it.
 setenv(          "QT_QPA_FONTDIR",       "$QT_FONTDIR")
+-- CMake: find_package(Qt6) reads Qt6_DIR (case-sensitive), not QT6_DIR
+-- below, so without this, find_package(VTK COMPONENTS GUISupportQt) fails
+-- inside VTK's own config (confirmed 2026-09-25 on ls6).
+prepend_path(    "CMAKE_PREFIX_PATH",   pkg_dir)
 prepend_path(    "MODULEPATH",         "%{MODULE_PREFIX}/%{pkg_base_name}%{pkg_version}/modulefiles")
 
 setenv( "%{MODULE_VAR}_DIR",            pkg_dir)

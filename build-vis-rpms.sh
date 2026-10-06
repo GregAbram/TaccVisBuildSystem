@@ -80,25 +80,70 @@ DEFINE_RELEASE=()
 # own comment for the full story).
 COMPILER_DEFINE=(--define 'is_gcc132 1')
 
-# TODO(2026-08-15): ls6/stampede3's VisIt now targets intel/24.1 and
-# intel/26.0 respectively (was intel/19.1.1 and intel/24.0 -- see
-# Visit/{ls6,stampede3}/visit.bld for why). is_intel19/is_intel240 below
-# are STALE -- need whatever each system's own compiler-defines.inc calls
-# its new intel version's flag (unconfirmed, by analogy with is_intel240
-# likely something like is_intel241/is_intel26, but check directly).
+# Compiler trees that VTK and Qt6 are each RPM-built into (2026-09-25
+# redesign -- see VTK/NOTES.md): the same gcc/13.2.0-built tarball goes
+# into every compiler tree whose gcc backend is >= 13.2, since Lmod's
+# hierarchy has no notion of ABI compatibility. One RPM per entry, each
+# with a different comp_fam_ver (so different package name and install
+# path). Flag names are from each system's own compiler-defines.inc.
+#   ls6: intel/24.1 and intel/26.1 both use /scratch/tacc/apps/gcc/13.2.0.
+#   vista: gcc/13.2.0, 14.2.0, 15.1.0 -> gcc13, gcc14, gcc15. Every
+#     nvidia/* compiler there uses the system gcc 11 backend, so none
+#     qualify (checked 2026-09-29 via each version's compilers/bin/localrc).
+# TODO(stampede3): not yet ported -- list only is_gcc132 for now.
+# NOTE this moves its qt6 out of the core tree into gcc13 only, which
+# stampede3's intel/26.0-built VisIt can't see until its own intel flag
+# is added here (see VTK/NOTES.md porting checklist).
+case "$SYSTEM" in
+    ls6)   VIS_TREES=(is_gcc132 is_intel241 is_intel261) ;;
+    vista) VIS_TREES=(is_gcc132 is_gcc142 is_gcc151) ;;
+    *)     VIS_TREES=(is_gcc132) ;;
+esac
+
+# ls6/stampede3's VisIt targets intel/24.1 and intel/26.0 respectively
+# (was intel/19.1.1 and intel/24.0 -- see Visit/{ls6,stampede3}/visit.bld
+# for why). ls6: is_intel241 confirmed against ls6's compiler-defines.inc
+# (2026-09-25) -> comp_fam_ver intel24, so VisIt lands in
+# /opt/apps/intel24/impi21/visit. TODO(stampede3): is_intel240 below is
+# STALE -- check stampede3's own compiler-defines.inc for its intel/26.0
+# flag.
 case "$SYSTEM" in
     frontera)  VISIT_COMPILER_DEFINE=(--define 'is_gcc132 1') ;;
-    ls6)       VISIT_COMPILER_DEFINE=(--define 'is_intel19 1') ;;   # STALE, see TODO above
+    ls6)       VISIT_COMPILER_DEFINE=(--define 'is_intel241 1') ;;
     stampede3) VISIT_COMPILER_DEFINE=(--define 'is_intel240 1') ;;  # STALE, see TODO above
-    vista)     VISIT_COMPILER_DEFINE=(--define 'is_gcc132 1') ;;
+    vista)     VISIT_COMPILER_DEFINE=(--define 'is_gcc142 1') ;;  # see MPI-tree note below
     *)         echo "ERROR: no VISIT_COMPILER_DEFINE mapping for SYSTEM=$SYSTEM"; exit 1 ;;
 esac
 
-# MPI tag -- osmesa/MPI variants (paraview-osmesa, vtk-osmesa) and VisIt
+# Compiler flag for the MPI-linked packages' tree (VisIt, paraview-osmesa)
+# on vista: is_gcc142 (-> gcc14/openmpi5), not is_gcc132 (2026-09-30).
+# They're built with gcc/13.2.0 but link openmpi/5.0.5, which lives in the
+# gcc14 tree and puts gcc14/openmpi5 (not gcc13/openmpi5) on MODULEPATH --
+# gcc13/openmpi5 is only reachable via openmpi/5.0.11, so the old tag made
+# them invisible. gcc/13.2.0 and gcc/15.1.0 both also put the gcc14 tree
+# on MODULEPATH, so these show up under any of the three gccs once
+# openmpi/5.0.5 (plain or CUDA) is loaded.
+case "$SYSTEM" in
+    vista) PVO_COMPILER_DEFINE=(--define 'is_gcc142 1') ;;
+    *)     PVO_COMPILER_DEFINE=("${COMPILER_DEFINE[@]}") ;;
+esac
+
+# ParaView GUI's tree follows paraview-osmesa's on vista (2026-10-06): no
+# MPI of its own, but gcc/14.2.0 only puts the gcc14 tree on MODULEPATH
+# (gcc/13.2.0 puts both gcc13 and gcc14), so in gcc13 it was invisible to
+# gcc/14.2.0 users and split from paraview-osmesa. Its qt6 dependency is
+# RPM-built into gcc14 too (VIS_TREES).
+case "$SYSTEM" in
+    vista) PV_COMPILER_DEFINE=(--define 'is_gcc142 1') ;;
+    *)     PV_COMPILER_DEFINE=("${COMPILER_DEFINE[@]}") ;;
+esac
+
+# MPI tag -- paraview-osmesa and VisIt
 # (2026-08-11: visit-tar.spec now includes mpi-defines.inc too, since VisIt
 # links the site's own MPI module for engine_par rather than bundling one --
 # same reasoning as the osmesa variants, see visit-tar.spec's comment).
-# Path naming only (comp_fam_ver), not the actual runtime module.
+# Path naming only (mpi_fam_ver), not the actual runtime module -- every
+# impi 21.x mpiV maps to the same impi21 tree in mpi-defines.inc.
 case "$SYSTEM" in
     frontera)  MPI_DEFINE=(--define 'is_impi 1' --define 'mpiV 21_9') ;;
     ls6)       MPI_DEFINE=(--define 'is_impi 1' --define 'mpiV 21_12') ;;
@@ -137,13 +182,17 @@ build_one() {
 
 build_vtk() {
     echo "[build-vis-rpms] === VTK ($SYSTEM) ==="
-    build_one vtk-tar.spec        "vtk-install-${SYSTEM}.tar.gz"        "${COMPILER_DEFINE[@]}"
-    build_one vtk-osmesa-tar.spec "vtk-osmesa-install-${SYSTEM}.tar.gz" "${COMPILER_DEFINE[@]}" "${MPI_DEFINE[@]}"
+    # Single serial package (no vtk-osmesa since the 2026-09-25 redesign),
+    # one RPM per compiler tree.
+    local t
+    for t in "${VIS_TREES[@]}"; do
+        build_one vtk-tar.spec "vtk-install-${SYSTEM}.tar.gz" --define "$t 1"
+    done
 }
 build_paraview() {
     echo "[build-vis-rpms] === ParaView ($SYSTEM) ==="
-    build_one paraview6-tar.spec        "paraview-install-${SYSTEM}.tar.gz"        "${COMPILER_DEFINE[@]}"
-    build_one paraview6-osmesa-tar.spec "paraview-osmesa-install-${SYSTEM}.tar.gz" "${COMPILER_DEFINE[@]}" "${MPI_DEFINE[@]}"
+    build_one paraview6-tar.spec        "paraview-install-${SYSTEM}.tar.gz"        "${PV_COMPILER_DEFINE[@]}"
+    build_one paraview6-osmesa-tar.spec "paraview-osmesa-install-${SYSTEM}.tar.gz" "${PVO_COMPILER_DEFINE[@]}" "${MPI_DEFINE[@]}"
 }
 build_visit() {
     echo "[build-vis-rpms] === VisIt ($SYSTEM) ==="
@@ -154,22 +203,18 @@ build_qt6() {
     # NOTE: qt6-tar.spec's Source0 is "qt6-%{tacc_system}.tar.gz" -- no
     # "-install" infix, unlike vtk/paraview's tarball naming convention.
     # No MPI define needed -- Qt6 has no MPI-linked variant.
-    # Deliberately no COMPILER_DEFINE here (2026-08-15, was passed
-    # before) -- qt6-tar.spec no longer %includes compiler-defines.inc,
-    # so comp_fam_ver never gets defined and name-defines-noreloc.inc
-    # places this at the top-level, compiler-independent module tier
-    # instead of nesting it under a specific compiler. Passing
-    # COMPILER_DEFINE here would silently undo that (comp_fam_ver would
-    # get defined via the *build*, even though the spec itself doesn't
-    # request it via %include -- rpmbuild macros defined via --define
-    # exist regardless of whether the spec %includes anything that reads
-    # them). See qt6-tar.spec's own comment and package.sh's matching fix.
-    build_one qt6-tar.spec "qt6-${SYSTEM}.tar.gz"
+    # One RPM per compiler tree, same as VTK (2026-09-25: qt6-tar.spec
+    # %includes compiler-defines.inc again -- it moved back out of the
+    # core tree; see its header).
+    local t
+    for t in "${VIS_TREES[@]}"; do
+        build_one qt6-tar.spec "qt6-${SYSTEM}.tar.gz" --define "$t 1"
+    done
 }
 build_mesagl() {
     echo "[build-vis-rpms] === MesaGL ($SYSTEM) ==="
-    # Same reasoning as build_qt6 above: mesagl-tar.spec deliberately
-    # doesn't %include compiler-defines.inc either (needs to be reachable
+    # mesagl-tar.spec deliberately doesn't %include compiler-defines.inc
+    # (Frontera-only core-tree package; needs to be reachable
     # regardless of which compiler the *consuming* binary was built with),
     # so no COMPILER_DEFINE here — passing it would silently define
     # comp_fam_ver anyway via --define, undoing that. No MPI-linked variant.

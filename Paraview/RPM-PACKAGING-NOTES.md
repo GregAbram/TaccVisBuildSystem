@@ -10,9 +10,13 @@ since its toolchain differences could in principle change the outcome).
 
 ---
 
-## Current spec files — none of them start from a pre-built tarball
+## Legacy spec files — none of them start from a pre-built tarball
 
-Two generations exist, and **both rebuild from source inside `%build`**:
+> **Removed 2026-09-29:** the four specs below were deleted from the repo
+> (superseded by `paraview6-tar.spec` / `paraview6-osmesa-tar.spec`); this
+> section is kept for history. Recover them from git history if needed.
+
+Two generations existed, and **both rebuild from source inside `%build`**:
 
 - **`paraview.spec` / `paraview-osmesa.spec`** (ParaView 5.13.3, Qt5). Leaner: they lean
   on TACC's existing system modules (`USE_SYSTEM_qt5=ON`, `USE_SYSTEM_boost=ON`,

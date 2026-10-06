@@ -2,37 +2,49 @@
 # Greg Abram
 # 2026-07-10
 #
-# VTK 9.5 GUI install (X11/GLX + Qt6, no MPI) for TACC systems — tar-based.
+# VTK 9.5 install for TACC systems -- tar-based. The single, serial VTK
+# package (2026-09-25 redesign; replaces the separate vtk-osmesa variant --
+# see VTK/NOTES.md): X11/GLX + Qt6, plus EGL and OSMesa render windows
+# selected at runtime. No MPI.
 #
 # Installs a pre-built tarball produced by this repo's own vtk.bld +
-# prep_for_rpm.sh. VTK's install is already fully $ORIGIN-relocatable as
-# built (checked 2026-07-10 via readelf — 0 files with no $ORIGIN entry,
-# 0 /work-tainted absolute entries), unlike Paraview/Visit — no RPATH
-# fixups landed here from packaging, prep_for_rpm.sh's clean_rpaths() pass
-# is defensive only.
+# prep_for_rpm.sh. VTK's install is fully $ORIGIN-relocatable as built
+# (readelf-checked), so the same tarball is packaged into several
+# compiler trees -- see "Compiler-tree placement" below.
 #
-# One thing VTK does NOT do that ParaView does: bundle its own copy of Qt6
-# into its install tree. VTK's Qt-linked libs (libvtkGUISupportQt etc.)
-# have no RPATH pointing at Qt6 at all — confirmed via the same readelf
-# check — so unlike ParaView (where a leftover absolute RPATH to Qt6 is
-# just harmless dead weight), VTK relies *entirely* on LD_LIBRARY_PATH to
-# find Qt6's libraries at runtime. Handled below by load()ing the qt6
-# module rather than bundling Qt a second time — qt6 is already its own
-# separately-packaged shared dependency (see Qt6/qt6-tar.spec), and its
-# own modulefile sets LD_LIBRARY_PATH for exactly this purpose.
+# Self-contained apart from the compiler runtime and Qt6:
+#   - hdf5/netcdf/eigen are VTK-vendored (symbol-mangled vtkhdf5_* etc.),
+#     so no hdf5/netcdf module is needed and any user-loaded hdf5 version
+#     coexists with it.
+#   - libOSMesa (VisIt's private Mesa 17.3.9 build) is bundled into lib64/
+#     by prep_for_rpm.sh, where VTK's own $ORIGIN RPATH finds it when it
+#     dlopen()s it -- no LD_LIBRARY_PATH needed. Headless users get EGL or
+#     OSMesa automatically when there's no X display, or can force OSMesa
+#     with VTK_DEFAULT_OPENGL_WINDOW=vtkOSOpenGLRenderWindow.
+#   - Qt6 is NOT bundled: VTK's Qt-linked libs have no RPATH pointing at
+#     it and rely on the qt6 module's LD_LIBRARY_PATH -- depends_on("qt6")
+#     in the modulefile. (`import vtk` loads the Qt modules, so even
+#     headless Python use needs it.)
+#
+# Compiler-tree placement: VTK is built once with gcc/13.2.0 and needs
+# libstdc++ >= gcc 13.2 at runtime. Lmod's hierarchy has no notion of ABI
+# compatibility, so the same tarball is RPM-built once per compiler tree
+# whose gcc backend is >= 13.2 (on ls6: gcc13_2, intel24, intel26 -- both
+# intel/24.1 and intel/26.1 sit on /scratch/tacc/apps/gcc/13.2.0).
+# build-vis-rpms.sh loops over the per-system tree list, passing a
+# different is_* compiler flag each time. Because the modulefile is only
+# visible when its tree's compiler is loaded, it needs no compiler load or
+# guard of its own.
 #
 # Build the tarball first:
 #   cd TaccVisBuildSystem/VTK && bash build.sh vtk   # if not already built
-#   bash prep_for_rpm.sh vtk
-#   cp rpm-tarballs/vtk-install-<system>.tar.gz <rpmbuild>/SOURCES/
-# (no rename needed -- Source0 below is system-tagged too, and must match
-# whatever %{tacc_system} resolves to: the host's own hostname by default,
-# or --define 'tacc_system <system>' to build against a different one)
+#   bash prep_for_rpm.sh vtk        # needs VisIt built first (for libOSMesa)
+#   cd .. && bash stage-rpm.sh vtk && bash copyout.sh
 #
-# Typical Command-Line Example:
-# ./build_rpm.sh vtk-tar.spec
+# Typical Command-Line Example (from the real RPM tree's SPECS/):
+# bash build-vis-rpms.sh vtk
 
-Summary: VTK 9.5 GUI install
+Summary: VTK 9.5 install
 
 # Give the package a base name
 %define pkg_base_name vtk
@@ -94,19 +106,31 @@ Group: System Environment/Base
 %global _python_bytecompile_errors_terminate_build 0
 
 %package %{PACKAGE}
-Summary: VTK 9.5 GUI local binary install
+# No automatic Requires/Provides (2026-09-30). The payload's dependencies
+# come from the module tree (compiler, MPI, qt6) plus the explicit
+# Requires: listed here. Auto-generated ones made vista's VisIt/ParaView
+# RPMs uninstallable: the build-tree python3.13 from pip3's shebang,
+# /bin/ksh, x86-64 glibc versions from VisIt's prebuilt makemili_driver_ser,
+# and bundled libs (libispcrt, libQt6*) that rpm never counts as provided
+# because they're mode 644. AutoProv off also keeps bundled copies of
+# system libs (libz, libpng, ...) from being offered to dnf as providers.
+# Must be in this subpackage's own header -- the main preamble's tag doesn't
+# reach subpackages (checked with rpmbuild 4.16).
+AutoReqProv: no
+Summary: VTK 9.5 local binary install
 Group: System Environment/Base
 %description package
 VTK 9.5 visualization toolkit, built via a standalone (non-superbuild)
-CMake configure. GUI variant (X11/GLX + Qt6, no MPI). Requires the qt6
-module (loaded automatically by this package's own modulefile). Installed
-from a pre-built tarball, not rebuilt here.
+CMake configure. Serial; X11/GLX + Qt6, with EGL and bundled OSMesa for
+headless rendering. HDF5/NetCDF/Eigen vendored. Requires the qt6 module
+(loaded automatically by this package's own modulefile). Installed from a
+pre-built tarball, not rebuilt here.
 
 %package %{MODULEFILE}
-Summary: VTK 9.5 GUI modulefile
+Summary: VTK 9.5 modulefile
 Group: System Environment/Base
 %description modulefile
-VTK 9.5 GUI modulefile for TACC HPC systems.
+VTK 9.5 modulefile for TACC HPC systems.
 
 %description
 VTK 9.5 visualization toolkit for TACC HPC systems. Installed from a
@@ -168,6 +192,13 @@ cp -r %{INSTALL_DIR}/* $RPM_BUILD_ROOT/%{INSTALL_DIR}/
 # if this file is missing from the shipped RPM.
 touch $RPM_BUILD_ROOT/%{INSTALL_DIR}/.tacc_install_canary
 
+# The tarball carries whatever modes the build account's umask produced
+# (077 on ls6 -> every file 600/700), and %defattr(-,...) below keeps file
+# modes as-is -- so without this the installed tree is unreadable to
+# users. Make everything world-readable, directories/executables
+# world-searchable/executable.
+chmod -R u+rwX,go+rX,go-w $RPM_BUILD_ROOT/%{INSTALL_DIR}
+
 if [ "$TVBS_MOUNTED_TMPFS" = "1" ]; then
     umount %{INSTALL_DIR}
 fi
@@ -182,27 +213,21 @@ touch $RPM_BUILD_ROOT/%{MODULE_DIR}/.tacc_module_canary
 ########### Do Not Remove #############
 #######################################
 
-# Per-system compiler VTK was actually built with, and what (if anything)
-# already-loaded is known to satisfy that need without an explicit load()
-# -- same values/reasoning as Qt6/qt6-tar.spec and paraview6-tar.spec
-# (kept in sync).
-TACC_SYSTEM=%{tacc_system}
-case $TACC_SYSTEM in
-  frontera)  VTK_COMPILER="gcc/13.2.0"; VTK_COMPILER_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
-  ls6)       VTK_COMPILER="gcc/13.2.0"; VTK_COMPILER_ISLOADED_CHECK='isloaded("gcc/13.2.0") or isloaded("intel/24.1")' ;;
-  stampede3) VTK_COMPILER="gcc/13.2.0"; VTK_COMPILER_ISLOADED_CHECK='isloaded("gcc/13.2.0") or isloaded("intel/26.0")' ;;
-  vista)     VTK_COMPILER="gcc/13.2.0"; VTK_COMPILER_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
-esac
-
-cat > $RPM_BUILD_ROOT/%{MODULE_DIR}/%{MODULE_FILENAME} << EOF
+cat > $RPM_BUILD_ROOT/%{MODULE_DIR}/%{MODULE_FILENAME} << 'EOF'
 
 local help_msg=[[
 The %{MODULE_VAR} module defines the following environment variables:
 TACC_%{MODULE_VAR}_DIR, TACC_%{MODULE_VAR}_LIB, TACC_%{MODULE_VAR}_INC and
 TACC_%{MODULE_VAR}_BIN for the location of the %{MODULE_VAR} distribution, libraries,
-include files, and tools respectively. Loading this module also loads
-qt6, since VTK's GUI variant has no RPATH pointing at Qt6 at all -- it
-relies entirely on qt6's own LD_LIBRARY_PATH.
+include files, and tools respectively. It also adds the install to
+CMAKE_PREFIX_PATH, so find_package(VTK) works in CMake projects, and loads
+the qt6 module, which VTK needs at runtime.
+
+Rendering: with an X display VTK uses X11/GLX. Without one it falls back
+to EGL automatically. To force the bundled OSMesa software renderer (e.g.
+on nodes with no GPU/EGL), set
+    export VTK_DEFAULT_OPENGL_WINDOW=vtkOSOpenGLRenderWindow
+This build is serial (no MPI); for parallel rendering use paraview-osmesa.
 ]]
 
 --help(help_msg)
@@ -215,38 +240,25 @@ whatis("Version: %{pkg_version}%{dbg}")
 setenv("TACC_%{MODULE_VAR}_DEBUG","1")
 %endif
 
--- VTK's Qt-linked libs (libvtkGUISupportQt etc.) have no RPATH pointing at
--- Qt6 -- load it for its LD_LIBRARY_PATH, this module's own binaries have
--- nothing to find Qt6's libraries otherwise.
-load("qt6")
+-- No compiler load/guard: this modulefile lives in a compiler tree
+-- (%{comp_fam_ver}), so it is only visible when a compiler with a
+-- gcc >= 13.2 runtime is already loaded -- see this spec's header.
 
--- VTK also doesn't bundle its own compiler runtime (unlike Paraview),
--- confirmed 2026-07-10 the same way as qt6-tar.spec: no libstdc++/
--- libgcc_s/libssp anywhere in this install, and readelf NEEDED confirms
--- libvtkCommonCore-9.5.so.9.5 genuinely requires all three. load("qt6")
--- above already pulls this in transitively (qt6's own modulefile loads
--- it too, itself guarded the same way), but declared explicitly here too
--- since it's VTK's own direct need, not just a side effect of the Qt6
--- dependency. Guarded (2026-08-15, was unconditional) for the same reason
--- as Qt6/qt6-tar.spec's own load(): an unconditional load() here would
--- risk swapping out an already-loaded, ABI-compatible Intel compiler
--- (e.g. if VTK is loaded alongside VisIt, which loads its own Intel
--- compiler first on ls6/stampede3) via Lmod's family("compiler")
--- exclusivity.
-if not ($VTK_COMPILER_ISLOADED_CHECK) then
-    load("$VTK_COMPILER")
-end
+-- VTK's Qt-linked libs have no RPATH pointing at Qt6 -- they rely on the
+-- qt6 module's LD_LIBRARY_PATH. depends_on(), not load(): Lmod
+-- reference-counts depends_on(), so unloading vtk won't unload a qt6
+-- that something else (paraview, visit, the user) also needs.
+depends_on("qt6")
 
--- Create environment variables.
 local pkg_dir           = "%{INSTALL_DIR}"
 
 family("%{pkg_base_name}")
 prepend_path(    "PATH",                pathJoin(pkg_dir, "bin"))
--- lib64/, not lib/ -- see VTK's actual install layout. No LD_LIBRARY_PATH
--- for VTK's *own* libraries deliberately -- its RUNPATH is already
--- \$ORIGIN-relative throughout (confirmed via readelf, unlike
--- Paraview/Visit which needed prep_for_rpm.sh's backfill). Only Qt6 needs
--- LD_LIBRARY_PATH, handled by load("qt6") above.
+-- No LD_LIBRARY_PATH for VTK's own libs (incl. the bundled libOSMesa):
+-- their RPATH is $ORIGIN-relative throughout.
+-- CMAKE_PREFIX_PATH (not just VTK_DIR) so find_package(VTK) works; CMake
+-- searches <prefix>/lib64/cmake/vtk-9.5.
+prepend_path(    "CMAKE_PREFIX_PATH",   pkg_dir)
 prepend_path(    "MODULEPATH",         "%{MODULE_PREFIX}/%{pkg_base_name}%{pkg_version}/modulefiles")
 
 setenv( "%{MODULE_VAR}_DIR",            pkg_dir)

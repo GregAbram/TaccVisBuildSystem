@@ -69,6 +69,23 @@ command -v patchelf >/dev/null 2>&1 || {
 
 mkdir -p "$OUTDIR" "$STAGE_ROOT"
 
+# Absolute RPATH/RUNPATH entries clean_rpaths() strips. Always: build-tree
+# paths -- /work (the repo's usual home) and wherever this checkout really
+# lives (/admin/build/... on vista, which the old /work-only match missed,
+# leaking build-tree entries into the RPMs). On vista also the site MPI's
+# lib dir (2026-09-30): VisIt/paraview-osmesa there link the gcc14 tree's
+# CUDA openmpi/5.0.5 but install into gcc14/openmpi5, reachable from both
+# the plain and the CUDA openmpi/5.0.5 -- stripping it lets the loaded
+# module's LD_LIBRARY_PATH pick libmpi, instead of a DT_RPATH entry forcing
+# the CUDA copy in next to the plain one. Only ever shortens the entry, so
+# no patchelf growth/alignment risk. Other systems keep their MPI entry
+# (verified that way on ls6).
+REPO_ROOT="$(realpath "$HERE/..")"
+BUILD_TREE_RE="^/work|^${REPO_ROOT}(/|\$)"
+STRIP_RPATH_RE="$BUILD_TREE_RE"
+[[ "$SYSTEM" == "vista" ]] && STRIP_RPATH_RE="${STRIP_RPATH_RE}|^/opt/apps/[^/]+(/cuda[0-9]+)?/openmpi/"
+echo "[prep_for_rpm] stripping RPATH entries matching: $STRIP_RPATH_RE"
+
 # clean_rpaths DIR — same as Paraview/prep_for_rpm.sh's, ported verbatim.
 # Called against install/<version>/linux-x86_64 specifically (see below),
 # so relative-depth math is computed against that root, matching where
@@ -175,9 +192,28 @@ clean_rpaths() {
     find "$dir" -type f \( -perm -u+x -o -name '*.so*' \) 2>/dev/null | while read -r f; do
         rp=$(patchelf --print-rpath "$f" 2>/dev/null) || continue
 
-        if [[ "$rp" == *"/work"* ]]; then
-            rp=$(echo "$rp" | tr ':' '\n' | { grep -v '^/work' || true; } | paste -sd: -)
-            echo "    stripped /work entry: ${f#$dir/}"
+        if tr ':' '\n' <<<"$rp" | grep -qE "$STRIP_RPATH_RE"; then
+            local had_build=0 bl
+            tr ':' '\n' <<<"$rp" | grep -qE "$BUILD_TREE_RE" && had_build=1
+            rp=$(tr ':' '\n' <<<"$rp" | { grep -vE "$STRIP_RPATH_RE" || true; } | paste -sd: -)
+            # A build-tree entry may have been this file's only route to the
+            # bundle's own lib/ (mpi4py's MPI.so had just $ORIGIN = its own
+            # dir, and found libvtkCommonCore etc. only via the absolute
+            # build-tree install/lib -- i.e. the RPM silently depended on
+            # the build tree still existing). Replace it with the
+            # $ORIGIN-relative path to lib/ -- always shorter than the
+            # absolute entry it replaces, so still an in-place edit.
+            if [[ "$had_build" -eq 1 ]]; then
+                reldir="${f%/*}"; reldir="${reldir#$dir}"; reldir="${reldir#/}"
+                up=""
+                if [[ -n "$reldir" ]]; then
+                    depth=$(awk -F/ '{print NF}' <<<"$reldir")
+                    for ((i = 0; i < depth; i++)); do up="../$up"; done
+                fi
+                bl="\$ORIGIN/${up}lib"
+                case ":$rp:" in *":$bl:"*) ;; *) rp="${rp:+$rp:}$bl" ;; esac
+            fi
+            echo "    stripped build-tree/MPI entry: ${f#$dir/} -> [$rp]"
             set_rpath_verified "$f" "$rp" "$errfile"
         fi
 

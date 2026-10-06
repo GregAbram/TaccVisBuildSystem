@@ -5,14 +5,14 @@
 # For each requested app: runs that project's own prep_for_rpm.sh (tars up
 # the already-built install tree into <Project>/rpm-tarballs/), then copies
 # the matching *-tar.spec into that same rpm-tarballs/ dir (plus this
-# repo's own vis-apps.inc for qt6/paraview, which their specs now
+# repo's own vis-apps.inc for paraview, whose specs
 # %include instead of hand-copying a compiler-selection case statement --
 # see vis-apps.inc's own header). No rpmbuild, no incs/, no RPM topdir
 # involved — this step only needs the completed build (build.sh) to
 # already exist.
 #
 # Result: <Project>/rpm-tarballs/ is self-contained per app — tarball,
-# spec, and (for qt6/paraview) vis-apps.inc, nothing else needed — copy it
+# spec, and (for paraview) vis-apps.inc, nothing else needed — copy it
 # (scp/rsync) to whatever host builds the official RPMs. That host uses
 # its own real RPM macro includes; it doesn't need this repo's incs/ (see
 # package.sh's header comment for why incs/ isn't this repo's to ship).
@@ -70,16 +70,13 @@ stage_one() {
     echo "[stage-rpm.sh]   staged: $HERE/$project_dir/rpm-tarballs/$spec_file"
 }
 
-# Both stage_qt6/stage_paraview also copy vis-apps.inc into rpm-tarballs/:
-# qt6-tar.spec, paraview6-tar.spec, and paraview6-osmesa-tar.spec all
-# %include it now instead of each carrying their own hand-copied compiler-
-# selection case statement (see vis-apps.inc's own header). visit/vtk
-# don't %include it, so stage_vtk/stage_visit below don't copy it.
+# stage_paraview also copies vis-apps.inc into rpm-tarballs/:
+# paraview6-tar.spec and paraview6-osmesa-tar.spec %include it (see
+# vis-apps.inc's own header). qt6-tar.spec stopped using it 2026-09-25
+# (moved into compiler trees, no guard needed); visit/vtk never did.
 stage_qt6() {
     echo "[stage-rpm.sh] === Qt6 ($SYSTEM) ==="
-    stage_one Qt6 "" qt6 qt6-tar.spec || return 1
-    cp "$HERE/vis-apps.inc" "$HERE/Qt6/rpm-tarballs/"
-    echo "[stage-rpm.sh]   staged: $HERE/Qt6/rpm-tarballs/vis-apps.inc"
+    stage_one Qt6 "" qt6 qt6-tar.spec
 }
 
 stage_paraview() {
@@ -95,8 +92,8 @@ stage_paraview() {
 stage_vtk() {
     echo "[stage-rpm.sh] === VTK ($SYSTEM) ==="
     local rc=0
+    # Single serial package since the 2026-09-25 redesign (no vtk-osmesa).
     stage_one VTK vtk vtk-install vtk-tar.spec || rc=1
-    stage_one VTK vtk-osmesa vtk-osmesa-install vtk-osmesa-tar.spec || rc=1
     return $rc
 }
 

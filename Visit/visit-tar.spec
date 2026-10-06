@@ -111,6 +111,17 @@ Group: System Environment/Base
 %global _python_bytecompile_errors_terminate_build 0
 
 %package %{PACKAGE}
+# No automatic Requires/Provides (2026-09-30). The payload's dependencies
+# come from the module tree (compiler, MPI, qt6) plus the explicit
+# Requires: listed here. Auto-generated ones made vista's VisIt/ParaView
+# RPMs uninstallable: the build-tree python3.13 from pip3's shebang,
+# /bin/ksh, x86-64 glibc versions from VisIt's prebuilt makemili_driver_ser,
+# and bundled libs (libispcrt, libQt6*) that rpm never counts as provided
+# because they're mode 644. AutoProv off also keeps bundled copies of
+# system libs (libz, libpng, ...) from being offered to dnf as providers.
+# Must be in this subpackage's own header -- the main preamble's tag doesn't
+# reach subpackages (checked with rpmbuild 4.16).
+AutoReqProv: no
 Summary: VisIt 3.5.0 local binary install
 Group: System Environment/Base
 # xcb-util/xkbcommon-x11 runtime deps for the bundled Qt6 xcb platform
@@ -148,7 +159,19 @@ Requires: libxkbcommon-x11
 # deliberately breaks ABI across versions (its SONAME embeds the version
 # for exactly that reason), so an unversioned Requires: would silently
 # accept a future libicu upgrade with a different, incompatible SONAME.
+# Per-system (2026-09-29): vista (Rocky 9) has libicu-67.1-10.el9_6, and
+# its promoted Qt6's libQt6Core NEEDs libicu*.so.67 -- pinned there by
+# SONAME provide instead of exact version, so an el9 libicu errata rebuild
+# (same SONAME) doesn't block installs. stampede3 not yet checked -- no
+# ICU Requires: until it is.
+%if "%{tacc_system}" == "ls6"
 Requires: libicu = 60.3-2.el8_1
+%endif
+%if "%{tacc_system}" == "vista"
+Requires: libicuuc.so.67()(64bit)
+Requires: libicui18n.so.67()(64bit)
+Requires: libicudata.so.67()(64bit)
+%endif
 %description package
 VisIt 3.5.0 visualization software, built via build_visit against the
 promoted Qt6 (TaccVisBuildSystem/Qt6/). Depends on the qt6 module
@@ -232,8 +255,22 @@ case $TACC_SYSTEM in
   frontera)  RUNTIME_MODULES='"gcc/13.2.0", "impi/21.9.0"' ;;
   ls6)       RUNTIME_MODULES='"intel/24.1", "impi/21.12", "python/3.12.11"' ;;
   stampede3) RUNTIME_MODULES='"intel/26.0", "impi/21.18", "python/3.12.11"' ;;
-  vista)     RUNTIME_MODULES='"ucc/1.7.0", "ucx/1.20.0", "xalt/3.1", "gcc/13.2.0", "openmpi/5.0.5"' ;;
+  # vista (2026-09-30): none. VisIt installs into gcc14/openmpi5, which
+  # is only on MODULEPATH once a gcc (13.2/14.2/15.1 -- all provide the
+  # libstdc++/libssp this gcc/13.2.0 build needs) and the gcc14 tree's
+  # openmpi/5.0.5 (plain or CUDA) are loaded, so the tree placement
+  # already guarantees both. Pinning gcc/13.2.0 here swapped the compiler
+  # out from under gcc/14.2.0 users; the old ucc/ucx pins could clash with
+  # the ucx openmpi's own module pulls in.
+  vista)     RUNTIME_MODULES='' ;;
 esac
+if [ -n "$RUNTIME_MODULES" ]; then
+  RUNTIME_DEPENDS="depends_on($RUNTIME_MODULES)"
+  RUNTIME_HELP="Loading this module also loads $RUNTIME_MODULES -- VisIt's own compiler runtime and MPI, since this install doesn't bundle either."
+else
+  RUNTIME_DEPENDS="-- (none on this system: see RUNTIME_MODULES in the spec)"
+  RUNTIME_HELP="Requires a gcc module and openmpi/5.0.5 already loaded -- this module is only visible once they are."
+fi
 
 # DejaVu's RPM installs its fonts under a different directory name depending
 # on the OS family -- Rocky8 (ls6/vista) uses .../dejavu-sans-fonts, but
@@ -287,6 +324,14 @@ cp -a %{INSTALL_DIR}/* $RPM_BUILD_ROOT/%{INSTALL_DIR}/
 # if this file is missing from the shipped RPM.
 touch $RPM_BUILD_ROOT/%{INSTALL_DIR}/.tacc_install_canary
 
+# The tarball carries whatever modes the build account's umask produced --
+# on ls6 (2026-09-27) 32 directories incl. install/, 3.5.0/, bin/, lib/,
+# plugins/ came through as drwx------, and %defattr(-,...) below keeps
+# modes as-is, so the installed tree would be unusable by anyone but
+# root. Make everything world-readable, directories/executables
+# world-searchable/executable, nothing group/world-writable.
+chmod -R u+rwX,go+rX,go-w $RPM_BUILD_ROOT/%{INSTALL_DIR}
+
 if [ "$TVBS_MOUNTED_TMPFS" = "1" ]; then
     umount %{INSTALL_DIR}
 fi
@@ -307,10 +352,7 @@ local help_msg=[[
 The %{MODULE_VAR} module defines the following environment variables:
 TACC_%{MODULE_VAR}_DIR, TACC_%{MODULE_VAR}_LIB, TACC_%{MODULE_VAR}_INC and
 TACC_%{MODULE_VAR}_BIN for the location of the %{MODULE_VAR} distribution, libraries,
-include files, and tools respectively. Loading this module also loads
-$RUNTIME_MODULES -- VisIt's own compiler runtime and MPI, since this
-install doesn't bundle either (see the PERCENTinstall section for why this
-list is system-specific).
+include files, and tools respectively. $RUNTIME_HELP
 ]]
 
 --help(help_msg)
@@ -336,7 +378,7 @@ setenv("TACC_%{MODULE_VAR}_DEBUG","1")
 -- toolchain genuinely varies (see PERCENTinstall above), so an
 -- alternate-compatible check would need different logic than
 -- vis-apps.inc's, not a copy of it. Left as a follow-up.
-depends_on($RUNTIME_MODULES)
+$RUNTIME_DEPENDS
 
 -- Qt6 core libs (libQt6*.so*) are no longer bundled either (2026-08-15 --
 -- see prep_for_rpm.sh, which now deletes them from the staged copy) --
@@ -345,8 +387,9 @@ depends_on($RUNTIME_MODULES)
 -- load() of the compiler is: this is loading qt6 itself, not a compiler,
 -- so there's no family("compiler") exclusivity risk here -- qt6 loading
 -- cleanly coexists with whichever Intel/gcc compiler $RUNTIME_MODULES
--- above already loaded (qt6's own modulefile has its own isloaded() guard
--- for its compiler need, see Qt6/qt6-tar.spec). depends_on(), not load(),
+-- above already loaded. Since 2026-09-25 qt6 is RPM-built into each
+-- compiler tree (see Qt6/qt6-tar.spec), so this resolves to the qt6 in
+-- VisIt's own compiler tree (intel24 on ls6). depends_on(), not load(),
 -- for the same independently-loaded-module reason as $RUNTIME_MODULES
 -- above.
 depends_on("qt6")

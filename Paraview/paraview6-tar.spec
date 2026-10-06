@@ -92,6 +92,17 @@ Group: System Environment/Base
 %global _python_bytecompile_errors_terminate_build 0
 
 %package %{PACKAGE}
+# No automatic Requires/Provides (2026-09-30). The payload's dependencies
+# come from the module tree (compiler, MPI, qt6) plus the explicit
+# Requires: listed here. Auto-generated ones made vista's VisIt/ParaView
+# RPMs uninstallable: the build-tree python3.13 from pip3's shebang,
+# /bin/ksh, x86-64 glibc versions from VisIt's prebuilt makemili_driver_ser,
+# and bundled libs (libispcrt, libQt6*) that rpm never counts as provided
+# because they're mode 644. AutoProv off also keeps bundled copies of
+# system libs (libz, libpng, ...) from being offered to dnf as providers.
+# Must be in this subpackage's own header -- the main preamble's tag doesn't
+# reach subpackages (checked with rpmbuild 4.16).
+AutoReqProv: no
 Summary: ParaView 6.1 GUI local binary install
 Group: System Environment/Base
 # xcb-util/xkbcommon-x11 runtime deps for the bundled Qt6 xcb platform
@@ -285,6 +296,19 @@ touch $RPM_BUILD_ROOT/%{MODULE_DIR}/.tacc_module_canary
 # $VISAPPS_COMPILER / $VISAPPS_COMPILER_ISLOADED_CHECK.
 %include vis-apps.inc
 
+# vista (2026-10-06): installed into gcc14 (build-vis-rpms.sh's
+# PV_COMPILER_DEFINE), only on MODULEPATH once gcc/13.2.0, 14.2.0 or 15.1.0
+# is loaded -- all enough for this gcc/13.2.0 build's libstdc++/libssp --
+# so skip the compiler guard, which would swap gcc/14.2.0 users to 13.2.0.
+# Same as paraview6-osmesa-tar.spec's vista modulefile.
+if [ "$TACC_SYSTEM" = "vista" ]; then
+  PV_COMPILER_DEPENDS="-- (no compiler dependency on this system: the gcc14 tree is only visible with a gcc loaded)"
+else
+  PV_COMPILER_DEPENDS="if not ($VISAPPS_COMPILER_ISLOADED_CHECK) then
+    depends_on(\"$VISAPPS_COMPILER\")
+end"
+fi
+
 cat > $RPM_BUILD_ROOT/%{MODULE_DIR}/%{MODULE_FILENAME} << EOF
 
 local help_msg=[[
@@ -320,9 +344,7 @@ local pkg_dir           = "%{INSTALL_DIR}"
 -- depends_on() does: it only unloads what it actually loaded on paraview's
 -- behalf, leaving anything you loaded yourself alone. See
 -- Paraview/RPM-PACKAGING-NOTES.md.
-if not ($VISAPPS_COMPILER_ISLOADED_CHECK) then
-    depends_on("$VISAPPS_COMPILER")
-end
+$PV_COMPILER_DEPENDS
 depends_on("qt6")
 
 family("%{pkg_base_name}")
