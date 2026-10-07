@@ -29,9 +29,10 @@ in both installs, from an incremental rebuild (no `-c`) of both variants.
   superbuild uses `superbuild/projects/apple-unix/python3.cmake` (despite the
   name), which **builds CPython 3.12.7 from source**. The generic
   `superbuild/projects/python3.cmake` says `MUST_USE_SYSTEM` but is
-  overridden. `Paraview/RPM-PACKAGING-NOTES.md` (~line 108) wrongly says
-  libpython is a copy of the TACC `python/3.12.11` module -- it read the
-  generic file. Not yet corrected there.
+  overridden. `Paraview/RPM-PACKAGING-NOTES.md` used to say libpython was a
+  copy of the TACC `python/3.12.11` module; corrected in `c1ef1fa`, which
+  marks Stampede3/ls6 as expected-but-unchecked -- step 1 below checks it,
+  so update that note with what you find.
 - Optional Python packages are superbuild projects, all OFF by default.
   Enabled ones are bundled into `<install>/lib/python3.12/site-packages`
   automatically by `projects/paraview.bundle.common.cmake`
