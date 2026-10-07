@@ -79,12 +79,12 @@ already pointed at VisIt's `mesagl/17.3.9/linux-x86_64_gcc-16.1` (VisIt is
 intel/26.0 → gcc 16.1); that libOSMesa needs at most `GLIBCXX_3.4.29`, so the
 gcc/13.2.0 libstdc++ already loaded by VTK satisfies it, and its other NEEDED
 (libunwind, libtinfo, libxml2, libz) are in `/usr/lib64` on staff.stampede3
-(compute node not checked yet). `VIS_TREES`/`_LM_TREES`: all eight compilers
-qualify — gcc/13.2, 14.2, 15.1, 16.1 and intel/23.1, 24.0 (gcc 13.2), 25.1
-(gcc 15.1), 26.0 (gcc 16.1) — flags `is_gcc{132,142,151,161}`,
-`is_intel{231,240,251,260}` from stampede3's own compiler-defines.inc.
-(`/opt/apps/gcc14` doesn't exist yet and `intel23` holds one package; listed
-anyway per the ≥ 13.2 rule.) VisIt: `is_intel260` → `intel26/impi21`
+(compute node not checked yet). `VIS_TREES`/`_LM_TREES`: `is_gcc132` + `is_intel260` only. Every
+stampede3 compiler has a gcc ≥ 13.2 backend, but gcc/15.1.0 and gcc/16.1.0
+already put `/opt/apps/gcc13/modulefiles` on MODULEPATH, so the gcc13 RPM
+covers them; intel/26.0 is the latest intel and VisIt's own. Deliberately
+not covered: gcc/14.2.0 (sees only gcc14) and intel/23.1, 24.0, 25.1 (each
+sees only its own tree). VisIt: `is_intel260` → `intel26/impi21`
 (impi/21.18). Still to do: 6b (system RPMs, libicu Requires), rebuild vtk,
 step 7.
 

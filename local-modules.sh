@@ -185,9 +185,8 @@ case "$SYSTEM" in
     ls6)             _LM_TREES=("gcc/13.2.0 gcc13_2" "intel/24.1 intel24" "intel/26.1 intel26") ;;
     frontera)        _LM_TREES=("gcc/13.2.0 gcc13_2") ;;
     vista)           _LM_TREES=("gcc/13.2.0 gcc13" "gcc/14.2.0 gcc14" "gcc/15.1.0 gcc15") ;;
-    stampede3)       _LM_TREES=("gcc/13.2.0 gcc13" "gcc/14.2.0 gcc14" "gcc/15.1.0 gcc15"
-                                "gcc/16.1.0 gcc16" "intel/23.1 intel23" "intel/24.0 intel24"
-                                "intel/25.1 intel25" "intel/26.0 intel26") ;;
+    stampede3)       _LM_TREES=("gcc/13.2.0 gcc13" "gcc/15.1.0 gcc13" "gcc/16.1.0 gcc13"
+                                "intel/26.0 intel26") ;;   # gcc15/16 see gcc13's tree
 esac
 
 # _lm_tree: echo the comp_fam_ver tree for the currently loaded compiler

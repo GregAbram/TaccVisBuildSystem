@@ -98,8 +98,7 @@ COMPILER_DEFINE=(--define 'is_gcc132 1')
 case "$SYSTEM" in
     ls6)   VIS_TREES=(is_gcc132 is_intel241 is_intel261) ;;
     vista) VIS_TREES=(is_gcc132 is_gcc142 is_gcc151) ;;
-    stampede3) VIS_TREES=(is_gcc132 is_gcc142 is_gcc151 is_gcc161
-                          is_intel231 is_intel240 is_intel251 is_intel260) ;;
+    stampede3) VIS_TREES=(is_gcc132 is_intel260) ;;
     *)     VIS_TREES=(is_gcc132) ;;
 esac
 

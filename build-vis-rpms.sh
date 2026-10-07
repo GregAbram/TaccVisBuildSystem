@@ -90,14 +90,16 @@ COMPILER_DEFINE=(--define 'is_gcc132 1')
 #   vista: gcc/13.2.0, 14.2.0, 15.1.0 -> gcc13, gcc14, gcc15. Every
 #     nvidia/* compiler there uses the system gcc 11 backend, so none
 #     qualify (checked 2026-09-29 via each version's compilers/bin/localrc).
-#   stampede3: every gcc (13.2/14.2/15.1/16.1) and every intel -- intel/23.1
-#     and 24.0 use gcc/13.2.0, 25.1 uses gcc/15.1.0, 26.0 uses gcc/16.1.0
-#     (checked 2026-10-07 via `module show intel/<v>`).
+#   stampede3: gcc13 + intel26 only (2026-10-07, deliberate subset).
+#     gcc/15.1.0 and gcc/16.1.0 already put the gcc13 tree on MODULEPATH,
+#     so the gcc13 RPM covers them. intel/26.0 (gcc 16.1 backend) is the
+#     latest intel and VisIt's compiler, so VisIt's depends_on("qt6")
+#     resolves there. Not covered: gcc/14.2.0 (sees only gcc14) and the
+#     older intels (each sees only its own tree).
 case "$SYSTEM" in
     ls6)   VIS_TREES=(is_gcc132 is_intel241 is_intel261) ;;
     vista) VIS_TREES=(is_gcc132 is_gcc142 is_gcc151) ;;
-    stampede3) VIS_TREES=(is_gcc132 is_gcc142 is_gcc151 is_gcc161
-                          is_intel231 is_intel240 is_intel251 is_intel260) ;;
+    stampede3) VIS_TREES=(is_gcc132 is_intel260) ;;
     *)     VIS_TREES=(is_gcc132) ;;
 esac
 
