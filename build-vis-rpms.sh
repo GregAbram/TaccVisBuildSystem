@@ -90,13 +90,14 @@ COMPILER_DEFINE=(--define 'is_gcc132 1')
 #   vista: gcc/13.2.0, 14.2.0, 15.1.0 -> gcc13, gcc14, gcc15. Every
 #     nvidia/* compiler there uses the system gcc 11 backend, so none
 #     qualify (checked 2026-09-29 via each version's compilers/bin/localrc).
-# TODO(stampede3): not yet ported -- list only is_gcc132 for now.
-# NOTE this moves its qt6 out of the core tree into gcc13 only, which
-# stampede3's intel/26.0-built VisIt can't see until its own intel flag
-# is added here (see VTK/NOTES.md porting checklist).
+#   stampede3: every gcc (13.2/14.2/15.1/16.1) and every intel -- intel/23.1
+#     and 24.0 use gcc/13.2.0, 25.1 uses gcc/15.1.0, 26.0 uses gcc/16.1.0
+#     (checked 2026-10-07 via `module show intel/<v>`).
 case "$SYSTEM" in
     ls6)   VIS_TREES=(is_gcc132 is_intel241 is_intel261) ;;
     vista) VIS_TREES=(is_gcc132 is_gcc142 is_gcc151) ;;
+    stampede3) VIS_TREES=(is_gcc132 is_gcc142 is_gcc151 is_gcc161
+                          is_intel231 is_intel240 is_intel251 is_intel260) ;;
     *)     VIS_TREES=(is_gcc132) ;;
 esac
 
@@ -104,13 +105,13 @@ esac
 # (was intel/19.1.1 and intel/24.0 -- see Visit/{ls6,stampede3}/visit.bld
 # for why). ls6: is_intel241 confirmed against ls6's compiler-defines.inc
 # (2026-09-25) -> comp_fam_ver intel24, so VisIt lands in
-# /opt/apps/intel24/impi21/visit. TODO(stampede3): is_intel240 below is
-# STALE -- check stampede3's own compiler-defines.inc for its intel/26.0
-# flag.
+# /opt/apps/intel24/impi21/visit. stampede3: is_intel260 confirmed against
+# stampede3's compiler-defines.inc (2026-10-07) -> comp_fam_ver intel26, so
+# VisIt lands in /opt/apps/intel26/impi21/visit (impi/21.18 -> impi21).
 case "$SYSTEM" in
     frontera)  VISIT_COMPILER_DEFINE=(--define 'is_gcc132 1') ;;
     ls6)       VISIT_COMPILER_DEFINE=(--define 'is_intel241 1') ;;
-    stampede3) VISIT_COMPILER_DEFINE=(--define 'is_intel240 1') ;;  # STALE, see TODO above
+    stampede3) VISIT_COMPILER_DEFINE=(--define 'is_intel260 1') ;;
     vista)     VISIT_COMPILER_DEFINE=(--define 'is_gcc142 1') ;;  # see MPI-tree note below
     *)         echo "ERROR: no VISIT_COMPILER_DEFINE mapping for SYSTEM=$SYSTEM"; exit 1 ;;
 esac

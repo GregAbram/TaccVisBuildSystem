@@ -72,6 +72,22 @@ intel19 VisIt install.
   Point that field at the unpacked tree for testing; no change needed for
   the real install.
 
+**stampede3 status (2026-10-07):** checklist steps 1–6a done in the repo,
+not yet rebuilt. vtk.bld vendors hdf5/netcdf/eigen; setup_deps.sh's
+hdf5-shared symlinks and `stampede3/vtk-osmesa/` are gone. `prep_for_rpm.sh`
+already pointed at VisIt's `mesagl/17.3.9/linux-x86_64_gcc-16.1` (VisIt is
+intel/26.0 → gcc 16.1); that libOSMesa needs at most `GLIBCXX_3.4.29`, so the
+gcc/13.2.0 libstdc++ already loaded by VTK satisfies it, and its other NEEDED
+(libunwind, libtinfo, libxml2, libz) are in `/usr/lib64` on staff.stampede3
+(compute node not checked yet). `VIS_TREES`/`_LM_TREES`: all eight compilers
+qualify — gcc/13.2, 14.2, 15.1, 16.1 and intel/23.1, 24.0 (gcc 13.2), 25.1
+(gcc 15.1), 26.0 (gcc 16.1) — flags `is_gcc{132,142,151,161}`,
+`is_intel{231,240,251,260}` from stampede3's own compiler-defines.inc.
+(`/opt/apps/gcc14` doesn't exist yet and `intel23` holds one package; listed
+anyway per the ≥ 13.2 rule.) VisIt: `is_intel260` → `intel26/impi21`
+(impi/21.18). Still to do: 6b (system RPMs, libicu Requires), rebuild vtk,
+step 7.
+
 When bringing **stampede3** and **vista** over, repeat what was done for ls6:
 
 1. `{system}/vtk/vtk.bld`: `VTK_MODULE_USE_EXTERNAL_VTK_{hdf5,netcdf,eigen}=OFF`,

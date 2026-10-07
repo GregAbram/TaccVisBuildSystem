@@ -3,10 +3,10 @@
 # Run ONCE from a login node (internet access required) before any VTK build step.
 #
 # Per ../NOTES.md's "Planned dependency strategy" (confirmed via ../survey-deps.sh
-# on 2026-07-06): every other VTK ThirdParty candidate on stampede3 is already
-# covered by a TACC module (hdf5, phdf5, netcdf, pnetcdf, eigen, proj) or a system
-# RPM -devel package (zlib, libpng, libjpeg-turbo, libtiff, expat, sqlite, freetype,
-# xz, libxml2). The ONE gap on stampede3: `lz4`/`lz4-devel` aren't installed.
+# on 2026-07-06): every other VTK ThirdParty candidate on stampede3 is either
+# VTK-vendored (hdf5, netcdf, eigen -- switched from TACC modules 2026-09-25,
+# see ../NOTES.md) or a system RPM -devel package (zlib, libpng, libjpeg-turbo,
+# libtiff, expat, sqlite, freetype, xz, libxml2). The ONE gap on stampede3: `lz4`/`lz4-devel` aren't installed.
 #
 # NOTE — OS version discrepancy: Paraview/README.md and DEBUG-BOOTSTRAP.md both
 # document Stampede3 as Rocky 8, and Paraview/stampede3/setup_deps.sh fetches its
@@ -88,28 +88,10 @@ else
     echo "[setup_deps] lz4 deps already present — skipping"
 fi
 
-# netCDF's own CMake package lists HDF5's un-namespaced target names
-# (hdf5-shared/hdf5_hl-shared — HDF5's own CMake package convention) in its
-# INTERFACE_LINK_LIBRARIES, but that exact target is never created in VTK's
-# build (VTK finds HDF5 through a different path, giving real absolute .so
-# paths directly). Result: a real link failure on an actual stampede3 VTK
-# build (2026-07-08) — "cannot find -lhdf5_hl-shared"/"-lhdf5-shared" — even
-# though the real hdf5 libraries link fine by full path right next to it.
-# Same issue and fix already confirmed on vista (see vista/setup_deps.sh);
-# stampede3 uses a different module path (gcc13 here vs gcc14 on vista) but
-# happens to have the exact same hdf5/1.14.6 SONAME versions. These symlinks
-# (+ the matching -L$VTK_DEPSDIR/lib64 in vtk.bld/vtko.bld) satisfy the bogus
-# reference without touching netCDF's or VTK's CMake internals. Pinned to
-# hdf5/1.14.6's actual installed filenames — update if that module version
-# ever changes.
-HDF5_LIB="/home1/apps/gcc13/hdf5/1.14.6/lib"
-if [[ ! -L "$DEPSDIR/usr/lib64/libhdf5-shared.so" ]]; then
-    ln -sf "$HDF5_LIB/libhdf5.so.310.5.1" "$DEPSDIR/usr/lib64/libhdf5-shared.so"
-    ln -sf "$HDF5_LIB/libhdf5_hl.so.310.0.6" "$DEPSDIR/usr/lib64/libhdf5_hl-shared.so"
-    echo "[setup_deps] hdf5-shared compat symlinks created."
-else
-    echo "[setup_deps] hdf5-shared compat symlinks already present — skipping"
-fi
+# (Removed 2026-09-25: the libhdf5-shared.so/libhdf5_hl-shared.so compat
+# symlinks that used to be created here. They only existed to satisfy
+# external netCDF's bogus un-namespaced HDF5 link reference; hdf5/netcdf are
+# now VTK-vendored -- see vtk/vtk.bld and ../NOTES.md.)
 
 cd "$TREE"
 
@@ -131,5 +113,5 @@ mkdir -p "$SOURCES"
 
 echo ""
 echo "[setup_deps] stampede3 sources ready:"
-echo "  deps : $DEPSDIR/usr/  (lz4/lz4-devel only — everything else is module- or system-provided, see NOTES.md)"
+echo "  deps : $DEPSDIR/usr/  (lz4/lz4-devel only — everything else is VTK-vendored or system-provided, see NOTES.md)"
 echo "  vtk  : $VTK_SRC/"

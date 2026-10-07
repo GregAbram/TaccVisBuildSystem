@@ -185,7 +185,9 @@ case "$SYSTEM" in
     ls6)             _LM_TREES=("gcc/13.2.0 gcc13_2" "intel/24.1 intel24" "intel/26.1 intel26") ;;
     frontera)        _LM_TREES=("gcc/13.2.0 gcc13_2") ;;
     vista)           _LM_TREES=("gcc/13.2.0 gcc13" "gcc/14.2.0 gcc14" "gcc/15.1.0 gcc15") ;;
-    stampede3)       _LM_TREES=("gcc/13.2.0 gcc13") ;;   # TODO: add intel trees when ported
+    stampede3)       _LM_TREES=("gcc/13.2.0 gcc13" "gcc/14.2.0 gcc14" "gcc/15.1.0 gcc15"
+                                "gcc/16.1.0 gcc16" "intel/23.1 intel23" "intel/24.0 intel24"
+                                "intel/25.1 intel25" "intel/26.0 intel26") ;;
 esac
 
 # _lm_tree: echo the comp_fam_ver tree for the currently loaded compiler
@@ -212,13 +214,13 @@ _lm_require_tree() {
 
 # VisIt's own comp_fam_ver. ls6's "intel24" CONFIRMED 2026-09-27 against
 # the real RPM (opt/apps/intel24/impi21/visit/3.5.0) built with
-# is_intel241; stampede3's "intel24" CONFIRMED 2026-08-19 against a real
-# extracted RPM (built with the now-stale is_intel240 -- will change when
-# stampede3's flag is fixed for intel/26.0).
+# is_intel241. stampede3 is "intel26" from is_intel260 (2026-10-07; was
+# intel24 from the stale is_intel240 before VisIt moved to intel/26.0).
+# Not yet confirmed against a real RPM built with the new flag.
 case "$SYSTEM" in
     frontera)  _LM_VISIT_COMP=gcc13_2 ;;
     ls6)       _LM_VISIT_COMP=intel24 ;;
-    stampede3) _LM_VISIT_COMP=intel24 ;;
+    stampede3) _LM_VISIT_COMP=intel26 ;;
     vista)     _LM_VISIT_COMP=gcc14   ;;   # 2026-09-30: see _LM_PVO_COMP
 esac
 

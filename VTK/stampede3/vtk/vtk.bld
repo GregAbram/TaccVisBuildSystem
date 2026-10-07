@@ -1,9 +1,8 @@
 #!/bin/bash
-# vtk.bld — standalone VTK 9.5.0 (GUI variant: X11/GLX + Qt6, no MPI) for Stampede3
+# vtk.bld — standalone VTK 9.5.0 for Stampede3: the single, serial VTK
+# package (X11/GLX + Qt6, plus EGL and OSMesa render windows selected at
+# runtime -- replaces the old separate vtk-osmesa variant; no MPI).
 # Usage: bash vtk.bld 2>&1 | tee bld.out
-# TODO(2026-09-25): not yet ported to the single-package redesign done on ls6
-# (vendored hdf5/netcdf/eigen, bundled OSMesa, multi-compiler-tree RPMs).
-# See ../../NOTES.md, "2026-09-25 redesign", before building here.
 
 # Purge first, before computing anything below -- protects against a
 # stray pre-loaded module (e.g. a real TACC "paraview" module) whose own
@@ -32,9 +31,10 @@ PARAVIEW_DIR="$(realpath "$HERE/../../../Paraview")"
 source "$PARAVIEW_DIR/$SYSTEM/$SYSTEM.env"
 [[ "${BASH_SOURCE[0]}" == "${0}" ]] && set -euo pipefail
 
-# hdf5/netcdf/eigen are TACC modules here, not vendored — see ../NOTES.md.
-# Versions common to all four systems for hdf5/netcdf/eigen.
-module load hdf5/1.14.6 netcdf/4.9.2 eigen/3.4.0
+# hdf5/netcdf/eigen are VTK-vendored (2026-09-25, were TACC modules): an
+# external HDF5 ties the install to one hdf5 module's SONAME and to that
+# module being loaded at runtime. VTK's copies are symbol-mangled
+# (vtkhdf5_*), so they coexist with any user-loaded hdf5. See ../NOTES.md.
 
 [[ -f "$VTK_SRC/CMakeLists.txt" ]] || {
     echo "[vtk.bld] ERROR: $VTK_SRC not populated — run setup_deps.sh first"
@@ -77,14 +77,6 @@ echo "CMAKE VERSION: $(cmake --version | head -1)"
 # hitting the same gap (e.g. libjpeg-turbo on vista); explicit LZ4_LIBRARY/
 # LZ4_INCLUDE_DIR guarantee this specific one resolves regardless of CMake's
 # lib64-path-search policy.
-#
-# HDF5/netCDF hit a real link failure on an actual stampede3 build
-# (2026-07-08): "cannot find -lhdf5_hl-shared"/"-lhdf5-shared" — netCDF's own
-# CMake package lists HDF5's un-namespaced target names in its
-# INTERFACE_LINK_LIBRARIES, but VTK never creates a target by that name in
-# its own build. Same issue as vista (see vista/setup_deps.sh); fixed the
-# same way — compat symlinks in stampede3/setup_deps.sh plus the
-# -L$VTK_DEPSDIR/lib64 below.
 cmake "$VTK_SRC" \
   -G"Unix Makefiles" \
   -DCMAKE_INSTALL_PREFIX="$VTKDIR" \
@@ -93,9 +85,9 @@ cmake "$VTK_SRC" \
   -DCMAKE_CXX_COMPILER=g++ \
   -DCMAKE_C_FLAGS="-fno-stack-protector" \
   -DCMAKE_CXX_FLAGS="-fno-stack-protector" \
-  -DCMAKE_EXE_LINKER_FLAGS="-lssp -no-pie -L$VTK_DEPSDIR/lib64" \
-  -DCMAKE_SHARED_LINKER_FLAGS="-lssp -L$VTK_DEPSDIR/lib64" \
-  -DCMAKE_MODULE_LINKER_FLAGS="-lssp -L$VTK_DEPSDIR/lib64" \
+  -DCMAKE_EXE_LINKER_FLAGS="-lssp -no-pie" \
+  -DCMAKE_SHARED_LINKER_FLAGS="-lssp" \
+  -DCMAKE_MODULE_LINKER_FLAGS="-lssp" \
   -DVTK_USE_X=ON \
   -DVTK_GROUP_ENABLE_Qt=YES \
   -DVTK_MODULE_ENABLE_VTK_GUISupportQt=YES \
@@ -103,9 +95,9 @@ cmake "$VTK_SRC" \
   -DQt6_DIR="$QT6DIR/lib/cmake/Qt6" \
   -DVTK_GROUP_ENABLE_MPI=NO \
   -DVTK_WRAP_PYTHON=ON \
-  -DVTK_MODULE_USE_EXTERNAL_VTK_hdf5=ON \
-  -DVTK_MODULE_USE_EXTERNAL_VTK_netcdf=ON \
-  -DVTK_MODULE_USE_EXTERNAL_VTK_eigen=ON \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_hdf5=OFF \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_netcdf=OFF \
+  -DVTK_MODULE_USE_EXTERNAL_VTK_eigen=OFF \
   -DVTK_MODULE_USE_EXTERNAL_VTK_zlib=ON \
   -DVTK_MODULE_USE_EXTERNAL_VTK_png=ON \
   -DVTK_MODULE_USE_EXTERNAL_VTK_jpeg=ON \

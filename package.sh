@@ -94,10 +94,12 @@ COMPILER_DEFINE=(--define 'is_gcc132 1')
 
 # Compiler trees VTK and Qt6 are each RPM-built into -- keep in sync with
 # build-vis-rpms.sh's VIS_TREES (see its comment and VTK/NOTES.md
-# "2026-09-25 redesign"). TODO(stampede3): add its intel flags.
+# "2026-09-25 redesign").
 case "$SYSTEM" in
     ls6)   VIS_TREES=(is_gcc132 is_intel241 is_intel261) ;;
     vista) VIS_TREES=(is_gcc132 is_gcc142 is_gcc151) ;;
+    stampede3) VIS_TREES=(is_gcc132 is_gcc142 is_gcc151 is_gcc161
+                          is_intel231 is_intel240 is_intel251 is_intel260) ;;
     *)     VIS_TREES=(is_gcc132) ;;
 esac
 
@@ -105,7 +107,7 @@ esac
 # real build toolchain genuinely varies by system (confirmed against each
 # Visit/<system>/<system.env>'s own `module load` line). frontera and vista
 # really do use gcc/13.2.0 (is_gcc132, confirmed present in both systems'
-# own compiler-defines.inc); stampede3 really uses intel/24.0 (is_intel240,
+# own compiler-defines.inc); stampede3 uses intel/26.0 (is_intel260 since 2026-10-07;
 # exact match in incs/s3/compiler-defines.inc); ls6 uses intel/19.1.1 --
 # incs/ls6/compiler-defines.inc (ls6's own copy, not stampede3's, which has
 # no intel19 option at all) has an is_intel19 flag (-> comp_fam_ver
@@ -118,11 +120,10 @@ case "$SYSTEM" in
     # need). is_intel241 confirmed in ls6's own compiler-defines.inc
     # (2026-09-25) -> comp_fam_ver intel24.
     ls6)       VISIT_COMPILER_DEFINE=(--define 'is_intel241 1') ;;
-    # TODO(2026-08-15): stampede3/visit.bld switched from intel/24.0 to
-    # intel/26.0 (matching stampede3's actual latest intel). is_intel240
-    # below is now STALE -- needs whatever stampede3's own
-    # compiler-defines.inc calls its intel/26.0 flag (unconfirmed).
-    stampede3) VISIT_COMPILER_DEFINE=(--define 'is_intel240 1') ;;
+    # stampede3/visit.bld switched from intel/24.0 to intel/26.0
+    # (2026-08-15). is_intel260 confirmed in stampede3's own
+    # compiler-defines.inc (2026-10-07) -> comp_fam_ver intel26.
+    stampede3) VISIT_COMPILER_DEFINE=(--define 'is_intel260 1') ;;
     vista)     VISIT_COMPILER_DEFINE=(--define 'is_gcc142 1') ;;  # see MPI-tree note below
 esac
 
