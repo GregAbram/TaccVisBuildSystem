@@ -232,6 +232,8 @@ Reports each target as DONE / RUNNING? / FAILED / CONFIGURED / not started, base
 
 ## Known Quirks and Workarounds
 
+**All systems — trame.** trame is not bundled; it runs from an external Python 3.12 venv via `pvpython --venv`, against the `paraview-osmesa` build. See `TRAME.md` for the recipe, and for the Stampede3 staff-node workarounds (`FI_OPX_UUID`, 8 GB `ulimit -v`).
+
 **Frontera — adios2 disabled.** Frontera's system OpenSSL is too old for adios2's dependencies. Both `pv.bld` and `pvo.bld` omit `-DENABLE_adios2`.
 
 **Frontera — cmake version.** Qt 6.8.3 configure requires cmake ≤ 3.28 on Frontera; `qt6.bld` re-loads `cmake/3.24.2` after sourcing `frontera.env` (which loads 3.29.5 for ParaView).
