@@ -90,16 +90,19 @@ COMPILER_DEFINE=(--define 'is_gcc132 1')
 #   vista: gcc/13.2.0, 14.2.0, 15.1.0 -> gcc13, gcc14, gcc15. Every
 #     nvidia/* compiler there uses the system gcc 11 backend, so none
 #     qualify (checked 2026-09-29 via each version's compilers/bin/localrc).
-#   stampede3: gcc13 + intel26 only (2026-10-07, deliberate subset).
-#     gcc/15.1.0 and gcc/16.1.0 already put the gcc13 tree on MODULEPATH,
-#     so the gcc13 RPM covers them. intel/26.0 (gcc 16.1 backend) is the
-#     latest intel and VisIt's compiler, so VisIt's depends_on("qt6")
-#     resolves there. Not covered: gcc/14.2.0 (sees only gcc14) and the
-#     older intels (each sees only its own tree).
+#   stampede3: gcc13 + intel24 + intel26 (2026-10-07, deliberate subset;
+#     intel24 added 2026-10-23). gcc/15.1.0 and gcc/16.1.0 already put the
+#     gcc13 tree on MODULEPATH, so the gcc13 RPM covers them. intel/26.0
+#     (gcc 16.1 backend) is the latest intel and VisIt's compiler, so
+#     VisIt's depends_on("qt6") resolves there. intel/24.0 (gcc 13.2
+#     backend, the default intel) is ParaView's tree now -- see
+#     PV_COMPILER_DEFINE below -- so the GUI's depends_on("qt6") resolves
+#     there. Not covered: gcc/14.2.0 (sees only gcc14) and intel/23.1/25.x
+#     (each sees only its own tree).
 case "$SYSTEM" in
     ls6)   VIS_TREES=(is_gcc132 is_intel241 is_intel261) ;;
     vista) VIS_TREES=(is_gcc132 is_gcc142 is_gcc151) ;;
-    stampede3) VIS_TREES=(is_gcc132 is_intel260) ;;
+    stampede3) VIS_TREES=(is_gcc132 is_intel240 is_intel260) ;;
     *)     VIS_TREES=(is_gcc132) ;;
 esac
 
@@ -126,9 +129,17 @@ esac
 # them invisible. gcc/13.2.0 and gcc/15.1.0 both also put the gcc14 tree
 # on MODULEPATH, so these show up under any of the three gccs once
 # openmpi/5.0.5 (plain or CUDA) is loaded.
+#
+# stampede3 (2026-10-23): is_intel240 (-> intel24/impi21). Compute nodes have
+# no usable impi under gcc/13.2.0 (the gcc13 impi/21.9 module is staff-node
+# only), so gcc13/impi21 was unreachable there. Paraview/stampede3/
+# stampede3.env now builds under intel/24.0 + impi/21.11 -- still gcc 13.2.0,
+# which intel/24.0 puts on PATH -- and the default intel/24.0 + impi/21.11
+# makes intel24/impi21 visible.
 case "$SYSTEM" in
-    vista) PVO_COMPILER_DEFINE=(--define 'is_gcc142 1') ;;
-    *)     PVO_COMPILER_DEFINE=("${COMPILER_DEFINE[@]}") ;;
+    vista)     PVO_COMPILER_DEFINE=(--define 'is_gcc142 1') ;;
+    stampede3) PVO_COMPILER_DEFINE=(--define 'is_intel240 1') ;;
+    *)         PVO_COMPILER_DEFINE=("${COMPILER_DEFINE[@]}") ;;
 esac
 
 # ParaView GUI's tree follows paraview-osmesa's on vista (2026-10-06): no
@@ -136,9 +147,12 @@ esac
 # (gcc/13.2.0 puts both gcc13 and gcc14), so in gcc13 it was invisible to
 # gcc/14.2.0 users and split from paraview-osmesa. Its qt6 dependency is
 # RPM-built into gcc14 too (VIS_TREES).
+# stampede3 follows paraview-osmesa into intel24 the same way (2026-10-23),
+# so the two variants never sit under different compiler families.
 case "$SYSTEM" in
-    vista) PV_COMPILER_DEFINE=(--define 'is_gcc142 1') ;;
-    *)     PV_COMPILER_DEFINE=("${COMPILER_DEFINE[@]}") ;;
+    vista)     PV_COMPILER_DEFINE=(--define 'is_gcc142 1') ;;
+    stampede3) PV_COMPILER_DEFINE=(--define 'is_intel240 1') ;;
+    *)         PV_COMPILER_DEFINE=("${COMPILER_DEFINE[@]}") ;;
 esac
 
 # MPI tag -- paraview-osmesa and VisIt

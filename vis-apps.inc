@@ -17,7 +17,7 @@
 #
 # 2026-09-25: qt6-tar.spec no longer uses this -- qt6 (like vtk) is now
 # RPM-built into each compiler tree, which makes a compiler guard
-# unnecessary. ParaView is installed only in the gcc13_2 tree, so under
+# unnecessary. ParaView is installed in a single tree per system, so under
 # the same logic its guard here can never fire either (gcc/13.2.0 is
 # always loaded when its modulefile is visible) -- harmless, but a
 # candidate for removal. Except on vista, where both ParaView variants
@@ -34,6 +34,9 @@
 case $TACC_SYSTEM in
   frontera)  VISAPPS_COMPILER="gcc/13.2.0"; VISAPPS_COMPILER_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
   ls6)       VISAPPS_COMPILER="gcc/13.2.0"; VISAPPS_COMPILER_ISLOADED_CHECK='isloaded("gcc/13.2.0") or isloaded("intel/24.1")' ;;
-  stampede3) VISAPPS_COMPILER="gcc/13.2.0"; VISAPPS_COMPILER_ISLOADED_CHECK='isloaded("gcc/13.2.0") or isloaded("intel/26.0")' ;;
+  # stampede3 (2026-10-23): both ParaView variants live in the intel24 tree
+  # (built with intel/24.0's gcc 13.2.0 backend), so intel/24.0 is the
+  # compiler; a gcc/13.2.0 fallback would swap it out and hide the package.
+  stampede3) VISAPPS_COMPILER="intel/24.0"; VISAPPS_COMPILER_ISLOADED_CHECK='isloaded("intel/24.0")' ;;
   vista)     VISAPPS_COMPILER="gcc/13.2.0"; VISAPPS_COMPILER_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
 esac

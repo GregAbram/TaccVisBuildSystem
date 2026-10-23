@@ -229,7 +229,9 @@ fi
 case $TACC_SYSTEM in
   frontera) MPI_MODULE="impi/21.9.0"    ;;
   ls6)      MPI_MODULE="impi/21.12"     ;;
-  stampede3) MPI_MODULE="impi/21.9"     ;;
+  # stampede3: impi/21.11 under intel/24.0 (2026-10-23) -- the gcc13
+  # impi/21.9 module exists only in the staff-node image.
+  stampede3) MPI_MODULE="impi/21.11"    ;;
   vista)    MPI_MODULE="openmpi/5.0.5"  ;;
 esac
 

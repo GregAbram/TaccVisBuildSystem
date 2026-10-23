@@ -259,8 +259,8 @@ own dependencies. The string is unchanged, so there's no file growth.
 
 What still comes from `LD_LIBRARY_PATH`: anything not in `lib/` -- un-bundled Qt6, the
 compiler runtime, and vista's MPI. RPATH just doesn't find them and the loader moves
-on. Absolute MPI entries (`/scratch/projects/compilers/intel23.1/mpi/2021.9.0/lib...`
-on stampede3) now win over `LD_LIBRARY_PATH` too, which pins the MPI build ParaView
+on. Absolute MPI entries (`/opt/intel/oneapi/mpi/2021.11/lib` on stampede3 since the
+2026-10-23 move to intel/24.0 + impi/21.11; was `.../intel23.1/mpi/2021.9.0/lib`) now win over `LD_LIBRARY_PATH` too, which pins the MPI build ParaView
 was linked against. That's the MPI the modulefile already `depends_on` (`MPI_MODULE`
 in `paraview6-osmesa-tar.spec`), so there's no change in practice.
 

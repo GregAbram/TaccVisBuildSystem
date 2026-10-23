@@ -121,7 +121,7 @@ echo _LM_COMP ${_LM_COMP}
 case "$SYSTEM" in
     frontera)  _LM_MPI="impi/21.9.0"   ;;
     ls6)       _LM_MPI="impi/21.12"    ;;
-    stampede3) _LM_MPI="impi/21.9"     ;;
+    stampede3) _LM_MPI="impi/21.11"    ;;   # under intel/24.0 (2026-10-23)
     vista)     _LM_MPI="openmpi/5.0.5" ;;
 esac
 
@@ -186,7 +186,7 @@ case "$SYSTEM" in
     frontera)        _LM_TREES=("gcc/13.2.0 gcc13_2") ;;
     vista)           _LM_TREES=("gcc/13.2.0 gcc13" "gcc/14.2.0 gcc14" "gcc/15.1.0 gcc15") ;;
     stampede3)       _LM_TREES=("gcc/13.2.0 gcc13" "gcc/15.1.0 gcc13" "gcc/16.1.0 gcc13"
-                                "intel/26.0 intel26") ;;   # gcc15/16 see gcc13's tree
+                                "intel/24.0 intel24" "intel/26.0 intel26") ;;   # gcc15/16 see gcc13's tree
 esac
 
 # _lm_tree: echo the comp_fam_ver tree for the currently loaded compiler
@@ -228,10 +228,25 @@ esac
 # link openmpi/5.0.5, which lives in the gcc14 tree and puts gcc14/openmpi5
 # on MODULEPATH (build-vis-rpms.sh's PVO_COMPILER_DEFINE comment). The
 # ParaView GUI follows it on vista (2026-10-06, PV_COMPILER_DEFINE).
+# stampede3 (2026-10-23): both in intel24 (is_intel240) -- built under
+# intel/24.0 + impi/21.11 since compute nodes have no impi under gcc/13.2.0;
+# see build-vis-rpms.sh's PVO_COMPILER_DEFINE comment.
 case "$SYSTEM" in
-    vista) _LM_PVO_COMP=gcc14; _LM_PV_COMP=gcc14 ;;
-    *)     _LM_PVO_COMP="$_LM_COMP"; _LM_PV_COMP="$_LM_COMP" ;;
+    vista)     _LM_PVO_COMP=gcc14;   _LM_PV_COMP=gcc14 ;;
+    stampede3) _LM_PVO_COMP=intel24; _LM_PV_COMP=intel24 ;;
+    *)         _LM_PVO_COMP="$_LM_COMP"; _LM_PV_COMP="$_LM_COMP" ;;
 esac
+
+# ParaView's compiler: what makes its tree visible. intel/24.0 on stampede3
+# (its gcc 13.2.0 backend is what ParaView was built with); elsewhere the
+# same guarded gcc/13.2.0 load as qt6.
+_lm_load_pv_compiler() {
+    if [[ "$SYSTEM" == "stampede3" ]]; then
+        module is-loaded intel/24.0 2>/dev/null || module load intel/24.0
+    else
+        _lm_load_qt6_compiler
+    fi
+}
 
 echo _LM_VISIT_COMP ${_LM_VISIT_COMP}
 
@@ -367,12 +382,12 @@ case "$_LM_APP" in
             source "${BASH_SOURCE[0]}" qt6 || { unset _LM_APP _LM_HERE; return 1 2>/dev/null || exit 1; }
         else
             # Make sure the qt6 source below resolves to ParaView's tree.
-            _lm_load_qt6_compiler
+            _lm_load_pv_compiler
             LM_TREE="$_LM_PV_COMP" source "${BASH_SOURCE[0]}" qt6
         fi
         _LM_DIR="${OPT_DIR}/apps/${_LM_PV_COMP}/paraview/6.1.1"
         [[ -d "$_LM_DIR" ]] || echo "[local-modules.sh] WARNING: $_LM_DIR does not exist"
-        [[ "$SYSTEM" == "vista" ]] || _lm_load_qt6_compiler
+        [[ "$SYSTEM" == "vista" ]] || _lm_load_pv_compiler
         export PATH="$_LM_DIR/bin:$PATH"
         # No LD_LIBRARY_PATH for ParaView's own libs -- $ORIGIN-relative
         # RUNPATH (clean_rpaths()). Qt6's LD_LIBRARY_PATH, already set by
@@ -395,8 +410,10 @@ case "$_LM_APP" in
         if [[ "$SYSTEM" == "vista" ]]; then
             _lm_load_vista_mpi_prereqs
         else
+            # Compiler first: under intel/24.0 (stampede3) impi/21.11 only
+            # becomes loadable once the compiler is.
+            _lm_load_pv_compiler
             module load "$_LM_MPI"
-            _lm_load_qt6_compiler
         fi
         export PATH="$_LM_DIR/bin:$PATH"
         export QT_QPA_FONTDIR="$_LM_QT_FONTDIR"

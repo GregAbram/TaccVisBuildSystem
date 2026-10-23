@@ -163,7 +163,9 @@ fi
 case $TACC_SYSTEM in
   frontera) MPI_MODULE="impi/21.9.0"    ;;
   ls6)      MPI_MODULE="impi/21.12"     ;;
-  stampede3) MPI_MODULE="impi/21.9"     ;;
+  # stampede3: impi/21.11 under intel/24.0 (2026-10-23) -- the gcc13
+  # impi/21.9 module exists only in the staff-node image.
+  stampede3) MPI_MODULE="impi/21.11"    ;;
   # vista (2026-09-30): none -- installed into gcc14/openmpi5, only on
   # MODULEPATH once a gcc (13.2/14.2/15.1, all enough for this gcc/13.2.0
   # build's libstdc++/libssp) and the gcc14 tree's openmpi/5.0.5 (plain or

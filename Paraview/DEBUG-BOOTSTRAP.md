@@ -100,7 +100,7 @@ BUILD="$TREE/build/$SYSTEM"
 
 **ls6:** `gcc/13.2.0 cmake/3.31.5 impi/21.12 python/3.12.11`
 
-**Stampede3:** `gcc/13.2.0 cmake/3.31.9 openmpi/5.0.8 python/3.12.11`
+**Stampede3:** `intel/24.0 cmake/3.31.9 impi/21.11 python/3.12.11` with `CC=gcc CXX=g++` (gcc 13.2.0 via intel/24.0; oneAPI paths stripped -- see `stampede3/stampede3.env`)
 
 **Vista:** `ucc/1.7.0 cmake/3.31.5 ucx/1.20.0 xalt/3.1 gcc/15.1.0 nvpl/26.1 gcc/13.2.0 cuda openmpi/5.0.5`
 

@@ -285,7 +285,7 @@ to land in every copy by hand).
 |---|---|---|---|---|
 | Frontera | RHEL 7 | x86_64 | Intel MPI 21.9 | gcc/13.2.0 |
 | Lonestar6 (ls6) | Rocky 8 | x86_64 | Intel MPI 21.12 | gcc/13.2.0 |
-| Stampede3 | Rocky 9 (see note) | x86_64 | impi/21.9 (Qt6/ParaView); OpenMPI 5.0.8 (Qt6 only, historical) | gcc/13.2.0 |
+| Stampede3 | Rocky 9 (see note) | x86_64 | impi/21.11 under intel/24.0 (ParaView, from 2026-10-23; was impi/21.9 under gcc/13.2.0); OpenMPI 5.0.8 (Qt6 only, historical) | gcc/13.2.0 (ParaView/VTK via intel/24.0's gcc backend) |
 | Vista | Rocky 9 | aarch64 (GH200) | OpenMPI 5.0.5 | gcc/13.2.0 |
 
 Stampede3's actual installed RPMs are Rocky 9 (`el9_*`), despite older docs
@@ -562,6 +562,22 @@ touching VTK on a system for the first time).
   OFI/PSM2 path asserts and crashes on `MPI_Gatherv` once CMA is
   ptrace-restricted; `impi/21.9` passes the same test cleanly. (Qt6 itself
   doesn't need MPI but shares the same `.env` as ParaView historically.)
+- **ParaView builds under `intel/24.0` + `impi/21.11`, not `gcc/13.2.0` +
+  `impi/21.9` (2026-10-23)** -- the gcc13 `impi/21.9` module comes from
+  `tacc-impi-gcc13-modulefile-21.9-5`, which is only in the staff-node image;
+  compute nodes have no usable impi under gcc (their gcc13 `impi/21.11` RPM
+  installed its modulefile under `/tmpmod`), so the gcc13/impi21
+  `paraview-osmesa` module couldn't load there. `intel/24.0` (the default
+  intel) puts the same `/opt/apps/gcc/13.2.0` on `PATH`, so `CC=gcc`/`CXX=g++`
+  are unchanged; both ParaView RPMs now land in `intel24` (Qt6/VTK are also
+  packaged there). `Paraview/stampede3/stampede3.env` strips the oneAPI
+  TBB/MKL/... paths `intel/24.0` exports and points the impi wrappers back at
+  gcc. Re-checked 2026-10-23 on a compute node (`c454-001`, `intel/24.0` +
+  `impi/21.11`, default `FI_PROVIDER=opx`): a stand-in for the lost
+  `mpi-diag/collectives_test.c` -- `MPI_Gatherv`/`Allgatherv`/`Alltoallv`,
+  up to ~1 MB/rank, results checked -- passed at 8 and 48 ranks
+  (`/work/01249/gda/stampede3/mpi-gatherv-test/coll.c`, run with
+  `mpirun -bootstrap fork`, not `ibrun`).
 - **Loading an Intel module alongside `gcc/13.2.0` clobbers `LIBRARY_PATH`**
   enough that the linker can't find `-lssp` — a second, independent way to
   hit the same symptom as above. Fixed by simply not loading Intel in
