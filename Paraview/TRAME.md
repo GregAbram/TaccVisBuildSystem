@@ -33,9 +33,25 @@ limit below).
 
 ## Venv recipe
 
-The venv must be Python 3.12 to match the superbuild's bundled CPython 3.12.
-Use the TACC module's interpreter by full path, so a personal venv on `PATH`
-isn't picked up.
+**RPMs packaged after 2026-10-23** ship ParaView's own `python3` (see
+`RPM-PACKAGING-NOTES.md`, "Bundled python3 and RPATH") and, on Stampede3, numpy.
+Make the venv from that, so it sees ParaView's numpy/scipy:
+
+```bash
+module load paraview-osmesa
+python3 -m venv --system-site-packages $SCRATCH/trame_venv
+$SCRATCH/trame_venv/bin/pip install trame trame-vtk trame-vuetify
+```
+
+The venv's `python` is ParaView's interpreter, so a trame app can also run
+directly as `$SCRATCH/trame_venv/bin/python app.py`, without
+`paraview.apps.trame`. Both ways served the cone app in a prototype of this
+packaging.
+
+**Older RPMs** (like the 2026-08-18 one tested here) have no `python3`. Make
+the venv with TACC's Python 3.12 instead, plus numpy. It must be 3.12 to match
+the superbuild's bundled CPython 3.12. Use the TACC module's interpreter by
+full path, so a personal venv on `PATH` isn't picked up.
 
 ```bash
 export PV=/work/01249/gda/stampede3/rpm-test/opt/apps/gcc13/impi21/paraview-osmesa/6.1.1   # /opt/apps/... once installed

@@ -14,7 +14,11 @@
 #      got bundled) via patchelf. Only strips entries containing "/work", so
 #      legitimate absolute RUNPATH entries — e.g. paraview-osmesa's MPI dependency
 #      under /opt/apps/... — are left alone.
-#   3. Tars the cleaned copy into rpm-tarballs/{name}-{system}.tar.gz
+#   3. ParaView installs only: adds the superbuild's own python3.12 executable
+#      (plus the stdlib modules its install step leaves out), then converts every
+#      RUNPATH to RPATH so the bundled libs win over LD_LIBRARY_PATH -- see
+#      RPM-PACKAGING-NOTES.md, "Bundled python3 and RPATH".
+#   4. Tars the cleaned copy into rpm-tarballs/{name}-{system}.tar.gz
 #
 # Output tarballs are what you'd drop into an RPM build environment's SOURCES/ dir —
 # rename to match whatever a given .spec's Source: tag expects.
@@ -280,9 +284,79 @@ unbundle_mpi_stack() {
           "$libdir"/libucs.so* "$libdir"/libuct.so*
 }
 
-# package NAME SRCDIR SENTINEL — stage, clean, tar
+# add_bundled_python DIR SBINSTALL -- give the install a real python3. The
+# superbuild compiles CPython (3.12.7) and builds numpy/scipy/... with it, but
+# its bundling step ships only pvpython & co plus libpython and a pruned stdlib;
+# the interpreter itself stays behind in the superbuild's staging prefix
+# (SBINSTALL = <variant>/paraview-build/install). Copy it into bin/ with a
+# python3 symlink, so loading the paraview module provides a python3 that
+# matches pvpython exactly (`python3 -m venv --system-site-packages` then gives
+# trame & co a venv for `pvpython --venv`). Its absolute staging RPATH is a
+# build-tree entry, so clean_rpaths() turns it into $ORIGIN/../lib.
+#
+# Also copies back top-level stdlib entries the bundling's hardcoded module
+# list omits (the same list that dropped vista's aarch64 _sysconfigdata, see
+# patch-sysconfigdata-aarch64.sh). On stampede3 6.1.1 that was tomllib,
+# graphlib, zipimport, _pydatetime, _pylong and config-3.12-*: pvpython never
+# noticed, but pip needs tomllib, so `python3 -m venv` failed in ensurepip.
+add_bundled_python() {
+    local dir="$1" sb="$2" py e added=""
+    py=$(ls "$sb"/bin/python3.[0-9]* 2>/dev/null | grep -E '/python3\.[0-9]+$' | head -1 || true)
+    if [[ -z "$py" ]]; then
+        echo "  WARNING: no python3.N under $sb/bin -- install ships without python3"
+        return 0
+    fi
+    local pyver="${py##*/}"
+    echo "  adding bin/$pyver (+ python3 symlink) from the superbuild staging prefix"
+    cp -p "$py" "$dir/bin/$pyver"
+    ln -sfn "$pyver" "$dir/bin/python3"
+
+    local sblib="$sb/lib/$pyver" lib="$dir/lib/$pyver"
+    [[ -d "$sblib" && -d "$lib" ]] || return 0
+    for e in "$sblib"/*; do
+        e="${e##*/}"
+        [[ "$e" == "__pycache__" || "$e" == "site-packages" || -e "$lib/$e" ]] && continue
+        cp -a "$sblib/$e" "$lib/"
+        added+=" $e"
+    done
+    if [[ -n "$added" ]]; then
+        echo "  restored stdlib entries missing from the bundle:$added"
+    fi
+}
+
+# runpath_to_rpath DIR -- rewrite every DT_RUNPATH under DIR as DT_RPATH with
+# the same value. The loader searches LD_LIBRARY_PATH *before* RUNPATH but
+# *after* RPATH, so with RUNPATH any module that puts its own libpython3.12 /
+# libtbb on LD_LIBRARY_PATH (python/3.12.11, the Intel compilers) silently
+# replaces the bundled copies -- seen on stampede3 2026-10-23: pvpython
+# reported 3.12.11 and loaded the python module's libtbb. Must cover every
+# ELF: a file with RUNPATH makes the loader ignore the executable's RPATH for
+# that file's own dependencies. Same string, so no file growth / alignment
+# risk. Libs the bundle doesn't ship (Qt6, compiler runtime, vista's MPI)
+# aren't in lib/, so the loader still falls through to LD_LIBRARY_PATH for
+# those. Absolute MPI entries stay, and now win over LD_LIBRARY_PATH too --
+# they're the same MPI the modulefile depends_on.
+runpath_to_rpath() {
+    local dir="$1" f rp n=0 left
+    echo "  converting RUNPATH -> RPATH..."
+    while IFS= read -r -d '' f; do
+        [[ "$(head -c4 "$f" 2>/dev/null | tr -d '\0')" == $'\x7fELF' ]] || continue
+        rp=$(readelf -d "$f" 2>/dev/null | sed -n 's/.*(RUNPATH).*\[\(.*\)\]/\1/p')
+        [[ -n "$rp" ]] || continue
+        if patchelf --force-rpath --set-rpath "$rp" "$f" 2>/dev/null; then
+            n=$((n + 1))
+        else
+            echo "    WARNING: could not convert RUNPATH on ${f#$dir/}"
+        fi
+    done < <(find "$dir" -type f -print0)
+    left=$(find "$dir" -type f -exec readelf -d {} + 2>/dev/null | grep -c '(RUNPATH)' || true)
+    echo "    converted $n files; RUNPATH left: $left"
+}
+
+# package NAME SRCDIR SENTINEL [SBINSTALL] — stage, clean, tar. SBINSTALL (the
+# superbuild's staging prefix) marks a ParaView install: add python3, RPATH.
 package() {
-    local name="$1" srcdir="$2" sentinel="$3"
+    local name="$1" srcdir="$2" sentinel="$3" sbinstall="${4:-}"
     if [[ ! -e "$sentinel" ]]; then
         echo "[prep_for_rpm] SKIP $name — not built yet ($sentinel not found)"
         return
@@ -294,11 +368,13 @@ package() {
     echo "  staging $srcdir -> $stage"
     cp -a "$srcdir" "$stage"
 
+    [[ -n "$sbinstall" ]] && add_bundled_python "$stage" "$sbinstall"
     unbundle_shared_deps "$stage"
     [[ "$SYSTEM" == "vista" && "$name" == "paraview-osmesa-install" ]] && unbundle_mpi_stack "$stage"
 
     echo "  stripping vestigial /work RPATH entries..."
     clean_rpaths "$stage" "$srcdir"
+    [[ -n "$sbinstall" ]] && runpath_to_rpath "$stage"
 
     local out="$OUTDIR/${name}-${SYSTEM}.tar.gz"
     echo "  tarring -> $out"
@@ -314,10 +390,12 @@ if [[ "$TARGETS" == "qt6" || "$TARGETS" == "all" ]]; then
     package "qt6" "$B/qt6" "$B/qt6/lib/cmake/Qt6/Qt6Config.cmake"
 fi
 if [[ "$TARGETS" == "paraview" || "$TARGETS" == "all" ]]; then
-    package "paraview-install" "$B/paraview-install" "$B/paraview-install/bin/paraview"
+    package "paraview-install" "$B/paraview-install" "$B/paraview-install/bin/paraview" \
+        "$B/paraview/paraview-build/install"
 fi
 if [[ "$TARGETS" == "paraview-osmesa" || "$TARGETS" == "all" ]]; then
-    package "paraview-osmesa-install" "$B/paraview-osmesa-install" "$B/paraview-osmesa-install/bin/pvserver"
+    package "paraview-osmesa-install" "$B/paraview-osmesa-install" "$B/paraview-osmesa-install/bin/pvserver" \
+        "$B/paraview-osmesa/paraview-build/install"
 fi
 
 echo ""

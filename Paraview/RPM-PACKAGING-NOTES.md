@@ -116,9 +116,15 @@ holds Python 3.12.7, the build log shows `Performing download step ... for 'pyth
 `vista.env` loads no Python module at all, and `pvpython` reports
 `3.12.7 ... [GCC 13.2.0]`, not 3.12.11. The stampede3/ls6 `.env`s do load
 `python/3.12.11`, but their `.bld`s don't set `USE_SYSTEM_python3` either, so they
-should bundle the superbuild's own 3.12.7 as well -- not yet checked on those systems
-(`grep USE_SYSTEM_python3 <build dir>/CMakeCache.txt`, `pvpython -c "import sys;
-print(sys.version)"`).
+should bundle the superbuild's own 3.12.7 as well. **Confirmed on stampede3
+(2026-10-23):** the install ships its own `libpython3.12.so.1.0`, and `pvpython`
+reports 3.12.7 -- but only with `LD_LIBRARY_PATH` cleared. With the `python/3.12.11`
+module loaded it reported 3.12.11, because that module's `LD_LIBRARY_PATH` beat the
+binaries' RUNPATH. See "Bundled python3 and RPATH" below. ls6 is still unchecked.
+
+There is no decision on record for building Python rather than using the TACC module
+(the 5.13.3 specs used `USE_SYSTEM_python3=ON`); it's the superbuild's Linux default.
+Keeping it avoids tying the RPMs to one python module.
 
 **Not built here — bundled copies of externally-provided libraries:**
 
@@ -220,6 +226,67 @@ segfault observed yet).
 
 ---
 
+## Bundled python3 and RPATH (2026-10-23)
+
+`prep_for_rpm.sh` does two more things to the ParaView installs (not Qt6):
+
+**1. Ships a `python3`.** The superbuild compiles CPython 3.12.7 and builds numpy,
+scipy, etc. with it, but its bundling copies only `pvpython` & co plus `libpython` and
+the stdlib. The interpreter stays in the superbuild's staging prefix
+(`build/$SYSTEM/<variant>/paraview-build/install/bin/python3.12`).
+`add_bundled_python()` copies it to `bin/python3.12` with a `python3` symlink.
+`clean_rpaths()` turns its absolute staging RPATH into `$ORIGIN/../lib`. Loading the
+paraview module therefore puts a `python3` on `PATH` that matches `pvpython` exactly:
+`python3 -c "from paraview import simple"` works, and
+`python3 -m venv --system-site-packages DIR` gives a venv for `pvpython --venv DIR`
+(trame; see `TRAME.md`) that sees the bundled numpy/scipy.
+
+It also copies back top-level stdlib entries the bundling's hardcoded module list
+omits. This is the same list that dropped vista's aarch64 `_sysconfigdata`
+(`patch-sysconfigdata-aarch64.sh`). On stampede3 that was `tomllib`, `graphlib`,
+`zipimport`, `_pydatetime`, `_pylong`, `_aix_support` and `config-3.12-x86_64-linux-gnu`.
+`pvpython` never needed them, but pip imports `tomllib`, so `python3 -m venv` died in
+`ensurepip`. There are still no `include/python3.12` headers, so pip can install
+wheels but not compile C extensions.
+
+**2. Converts every `DT_RUNPATH` to `DT_RPATH`** (`runpath_to_rpath()`, same value).
+`ld.so` searches `LD_LIBRARY_PATH` *before* RUNPATH but *after* RPATH. With RUNPATH,
+the `python/3.12.11` module (`prepend_path("LD_LIBRARY_PATH", .../python/3.12.11/lib)`)
+replaced the bundled `libpython3.12` *and* `libtbb`/`libtbbmalloc`. The Intel
+compiler modules can do the same with `libtbb`. Every ELF has to be converted: an
+object with RUNPATH makes the loader ignore the executable's RPATH for that object's
+own dependencies. The string is unchanged, so there's no file growth.
+
+What still comes from `LD_LIBRARY_PATH`: anything not in `lib/` -- un-bundled Qt6, the
+compiler runtime, and vista's MPI. RPATH just doesn't find them and the loader moves
+on. Absolute MPI entries (`/scratch/projects/compilers/intel23.1/mpi/2021.9.0/lib...`
+on stampede3) now win over `LD_LIBRARY_PATH` too, which pins the MPI build ParaView
+was linked against. That's the MPI the modulefile already `depends_on` (`MPI_MODULE`
+in `paraview6-osmesa-tar.spec`), so there's no change in practice.
+
+With both in place, the `python` module can stay loaded alongside paraview. Its
+`PYTHONPATH` entry is just its install prefix, with no packages in it. Load order only
+decides which `python3` comes first on `PATH`.
+
+Verified on stampede3 2026-10-23, against a hand-made copy of the osmesa install with
+the python module's `LD_LIBRARY_PATH` set:
+- `ldd` resolved `libpython`/`libtbb` from the bundle.
+- `pvpython` and `python3` both reported 3.12.7 and imported numpy/scipy/matplotlib/pandas.
+- `python3` ran `paraview.simple` with a numpy calculator and an OSMesa screenshot.
+- A `--system-site-packages` venv took `pip install trame trame-vtk trame-vuetify`,
+  and the trame app served from both the venv's `python` and `pvpython --venv`.
+
+Then re-checked on the tree `prep_for_rpm.sh paraview-osmesa` itself staged on
+stampede3 (725 files converted, 0 RUNPATH left): same `ldd`, version, import,
+calculator and venv results, with libmpi still from Intel MPI 2021.9.
+
+Not yet checked: the GUI install, a real RPM build (`check-rpaths` treats RPATH like
+RUNPATH, so no change expected), and ls6. ls6's patchelf wrapper falls back to
+`chrpath -r`, which keeps RUNPATH; `runpath_to_rpath()` reports any files left with
+RUNPATH.
+
+---
+
 ## Modulefile: don't set `LD_LIBRARY_PATH`
 
 **This is only safe because of the RPATH backfill fix above.** Before that fix,
@@ -246,7 +313,9 @@ you on two fronts:
   `paraview`, its libs can shadow the bundled ones — and since `prepend_path` puts the
   most-recently-loaded module's path first, the outcome depends on **module load
   order**, which is exactly the kind of "works for me, not for you" bug this setup
-  invites.
+  invites. (It did happen anyway, without the paraview module setting
+  `LD_LIBRARY_PATH`: the python module's libpython/libtbb shadowed the bundled ones.
+  Fixed by converting RUNPATH to RPATH -- see "Bundled python3 and RPATH" above.)
 - **Leakage the other direction.** If the module *does* set `LD_LIBRARY_PATH`, loading
   `paraview` can also shadow *other, unrelated* programs' library resolution in the
   same shell session with ParaView's bundled `libstdc++`/`libQt6*`/etc. Leaving
