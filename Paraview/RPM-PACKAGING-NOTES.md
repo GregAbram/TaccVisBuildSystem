@@ -264,9 +264,28 @@ on stampede3) now win over `LD_LIBRARY_PATH` too, which pins the MPI build ParaV
 was linked against. That's the MPI the modulefile already `depends_on` (`MPI_MODULE`
 in `paraview6-osmesa-tar.spec`), so there's no change in practice.
 
-With both in place, the `python` module can stay loaded alongside paraview. Its
-`PYTHONPATH` entry is just its install prefix, with no packages in it. Load order only
-decides which `python3` comes first on `PATH`.
+With both in place, the `python` module can stay loaded alongside paraview. That
+matters on stampede3, where the default `TACC` module `try_load`s `python`, so a
+`conflict("python")` would break `module load paraview` for everyone. The python
+module's `PYTHONPATH` entry is just its install prefix, with no packages in it.
+
+**Which `python3` while paraview is loaded:** always ParaView's. Both specs'
+modulefiles use `prepend_path{"PATH", pathJoin(pkg_dir, "bin"), priority=100}`, and an
+Lmod priority entry stays ahead of normal `prepend_path` entries whatever the load
+order. Checked with Lmod 9.4.5 on stampede3, using the rendered GUI modulefile plus
+`python/3.12.11` loaded in both orders: ParaView's `bin` came first both times.
+
+**Adding Python packages** (also in both modulefiles' help text):
+`python3 -m venv --system-site-packages ~/pvenv`, `~/pvenv/bin/pip install ...`, then
+`pvpython --venv ~/pvenv` or `pvbatch --venv ~/pvenv`. Both were checked on stampede3:
+they print "ParaView is using venv" and import from it. The GUI's `--venv` is the same
+upstream option but is untested here. `PV_VENV` alone is only read by
+`paraview.apps.trame`, not by plain pvpython. The bundled python3 has no pip of its
+own; a venv gets one from `ensurepip`. `pip install --user` is discouraged:
+`~/.local/lib/python3.12/site-packages` is shared with every Python 3.12 (including
+the TACC module), and when it exists Python puts it *ahead of* ParaView's bundled
+`site-packages`, so a user-installed numpy 2.x would shadow the numpy 1.26 that the
+bundled scipy was built against.
 
 Verified on stampede3 2026-10-23, against a hand-made copy of the osmesa install with
 the python module's `LD_LIBRARY_PATH` set:

@@ -316,6 +316,16 @@ The %{MODULE_VAR} module defines the following environment variables:
 TACC_%{MODULE_VAR}_DIR, TACC_%{MODULE_VAR}_LIB, TACC_%{MODULE_VAR}_INC and
 TACC_%{MODULE_VAR}_BIN for the location of the %{MODULE_VAR} distribution, libraries,
 include files, and tools respectively.
+
+Python: while this module is loaded, python3 is ParaView's own Python 3.12, with
+paraview (and, where built, numpy/scipy/matplotlib/pandas) importable. To add
+packages, make a venv that also sees ParaView's, install into it, and start
+ParaView with --venv:
+  python3 -m venv --system-site-packages ~/pvenv
+  ~/pvenv/bin/pip install <package>
+  pvpython --venv ~/pvenv      (also pvbatch)
+Avoid pip install --user: ~/.local/lib/python3.12 takes priority over ParaView's
+bundled packages and is shared with other Python 3.12 installations.
 ]]
 
 --help(help_msg)
@@ -348,7 +358,10 @@ $PV_COMPILER_DEPENDS
 depends_on("qt6")
 
 family("%{pkg_base_name}")
-prepend_path(    "PATH",                pathJoin(pkg_dir, "bin"))
+-- priority: bin/ stays ahead of the python module's bin whatever the load
+-- order, so python3 is always ParaView's own while this module is loaded
+-- (see ../RPM-PACKAGING-NOTES.md, "Bundled python3 and RPATH").
+prepend_path{"PATH", pathJoin(pkg_dir, "bin"), priority=100}
 -- Still no direct LD_LIBRARY_PATH prepend_path here -- genuinely-built
 -- ParaView/VTK libraries keep their own \$ORIGIN-relative RUNPATH
 -- (prep_for_rpm.sh's clean_rpaths backfill), so it's unneeded for those,
