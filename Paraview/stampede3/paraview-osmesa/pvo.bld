@@ -39,6 +39,39 @@ _shutil.copyfile = _safe
 EOF
 export PYTHONPATH=/tmp/py-fixup-$USER${PYTHONPATH:+:$PYTHONPATH}
 
+# ── ldconfig / find wrappers (ported from ../../ls6/paraview-osmesa/pvo.bld) ──
+# Needed since the 2026-10-23 move to impi/21.11 under intel/24.0: libmpi now
+# comes from /opt/intel/oneapi/mpi/2021.11/lib, whose release/release_mt
+# compat symlinks loop back to lib/ itself. fixup_bundle.unix.py's
+# Library.symlinks() runs `find -L <libdir> -maxdepth 1 -samefile <lib>`,
+# GNU find exits 1 on "File system loop detected" (while still printing the
+# right matches), and fixup_bundle treats any non-zero exit as fatal --
+# first stampede3 build died there (pvo.log, 2026-10-24). ldconfig also
+# warns about oneAPI's /etc/ld.so.conf.d entries ("Can't stat
+# /opt/intel/oneapi/lib/ia32"); harmless, filtered for a readable log.
+mkdir -p /tmp/fixup-wrapper-$USER
+cat > /tmp/fixup-wrapper-$USER/ldconfig <<'EOF'
+#!/bin/bash
+exec /sbin/ldconfig "$@" 2> >(grep -vE -e "Can't stat" -e "given more than once" >&2)
+EOF
+chmod +x /tmp/fixup-wrapper-$USER/ldconfig
+cat > /tmp/fixup-wrapper-$USER/find <<'EOF'
+#!/bin/bash
+# Swallow find's exit code only when every stderr line is the benign
+# oneAPI symlink-loop warning; otherwise keep the real failure.
+err="$(mktemp)"
+/usr/bin/find "$@" 2>"$err"
+rc=$?
+if [[ $rc -ne 0 ]] && ! grep -qv "File system loop detected" "$err"; then
+    rc=0
+fi
+grep -v "File system loop detected" "$err" >&2
+rm -f "$err"
+exit $rc
+EOF
+chmod +x /tmp/fixup-wrapper-$USER/find
+export PATH=/tmp/fixup-wrapper-$USER:$PATH
+
 source "$HERE/../${SYSTEM}.env"
 [[ "${BASH_SOURCE[0]}" == "${0}" ]] && set -euo pipefail
 

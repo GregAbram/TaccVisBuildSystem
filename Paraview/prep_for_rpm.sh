@@ -274,11 +274,20 @@ unbundle_shared_deps() {
 # libmpi (78 files) and UCX (adios2_core) are NEEDed, and the openmpi
 # module (depends_on ucx) supplies both. Not paraview-install: it has no
 # MPI module and its adios2 needs the bundled UCX.
+#
+# stampede3 too (2026-10-24): fixup_bundle only excludes libmpi when the
+# superbuild built MPI itself, so with USE_SYSTEM_mpi it copies Intel MPI's
+# libmpi/libmpicxx into lib/ (the 2026-10-23 gcc13 RPMs shipped impi 2021.9's).
+# The absolute /opt/intel/oneapi/mpi/2021.11/lib RPATH entry, which comes
+# before $ORIGIN, already resolves libmpi to the system copy the modulefile's
+# impi/21.11 matches; the bundled one is just a second MPI waiting to be
+# picked up.
 unbundle_mpi_stack() {
     local libdir="$1/lib"
     [[ -d "$libdir" ]] || return 0
-    echo "  un-bundling the MPI stack (libmpi/open-pal/pmix/hwloc/libevent/UCX/UCC -- from the openmpi module)"
-    rm -f "$libdir"/libmpi.so* "$libdir"/libopen-pal.so* "$libdir"/libpmix.so* \
+    echo "  un-bundling the MPI stack (libmpi[cxx|fort]/open-pal/pmix/hwloc/libevent/UCX/UCC -- from the MPI module)"
+    rm -f "$libdir"/libmpi.so* "$libdir"/libmpicxx.so* "$libdir"/libmpifort.so* \
+          "$libdir"/libopen-pal.so* "$libdir"/libpmix.so* \
           "$libdir"/libhwloc.so* "$libdir"/libevent_core*.so* "$libdir"/libevent_pthreads*.so* \
           "$libdir"/libucc.so* "$libdir"/libucm.so* "$libdir"/libucp.so* \
           "$libdir"/libucs.so* "$libdir"/libuct.so*
@@ -370,7 +379,7 @@ package() {
 
     [[ -n "$sbinstall" ]] && add_bundled_python "$stage" "$sbinstall"
     unbundle_shared_deps "$stage"
-    [[ "$SYSTEM" == "vista" && "$name" == "paraview-osmesa-install" ]] && unbundle_mpi_stack "$stage"
+    [[ ( "$SYSTEM" == "vista" || "$SYSTEM" == "stampede3" ) && "$name" == "paraview-osmesa-install" ]] && unbundle_mpi_stack "$stage"
 
     echo "  stripping vestigial /work RPATH entries..."
     clean_rpaths "$stage" "$srcdir"
