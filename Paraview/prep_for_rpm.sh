@@ -282,6 +282,11 @@ unbundle_shared_deps() {
 # before $ORIGIN, already resolves libmpi to the system copy the modulefile's
 # impi/21.11 matches; the bundled one is just a second MPI waiting to be
 # picked up.
+#
+# ls6 too (2026-10-26): same story with impi 2021.12 (the July build shipped
+# its libmpi/libmpicxx), and there it is actually picked up: pvserver/
+# pvpython carry DT_RPATH $ORIGIN/../lib with no MPI entry, which the loader
+# searches before the impi/21.12 module's LD_LIBRARY_PATH.
 unbundle_mpi_stack() {
     local libdir="$1/lib"
     [[ -d "$libdir" ]] || return 0
@@ -379,7 +384,7 @@ package() {
 
     [[ -n "$sbinstall" ]] && add_bundled_python "$stage" "$sbinstall"
     unbundle_shared_deps "$stage"
-    [[ ( "$SYSTEM" == "vista" || "$SYSTEM" == "stampede3" ) && "$name" == "paraview-osmesa-install" ]] && unbundle_mpi_stack "$stage"
+    [[ ( "$SYSTEM" == "vista" || "$SYSTEM" == "stampede3" || "$SYSTEM" == "ls6" ) && "$name" == "paraview-osmesa-install" ]] && unbundle_mpi_stack "$stage"
 
     echo "  stripping vestigial /work RPATH entries..."
     clean_rpaths "$stage" "$srcdir"
