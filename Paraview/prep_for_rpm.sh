@@ -400,16 +400,24 @@ package() {
 
 TARGETS="${1:-all}"
 
+# Superbuild build dir per variant, as each system's pv.bld/pvo.bld sets
+# BLDDIR: vista's are paraview_build / paraview-osmesa_build, everyone
+# else's paraview-build. add_bundled_python() reads <BLDDIR>/install.
+case "$SYSTEM" in
+    vista) PV_SBDIR="paraview_build";  PVO_SBDIR="paraview-osmesa_build" ;;
+    *)     PV_SBDIR="paraview-build";  PVO_SBDIR="paraview-build" ;;
+esac
+
 if [[ "$TARGETS" == "qt6" || "$TARGETS" == "all" ]]; then
     package "qt6" "$B/qt6" "$B/qt6/lib/cmake/Qt6/Qt6Config.cmake"
 fi
 if [[ "$TARGETS" == "paraview" || "$TARGETS" == "all" ]]; then
     package "paraview-install" "$B/paraview-install" "$B/paraview-install/bin/paraview" \
-        "$B/paraview/paraview-build/install"
+        "$B/paraview/$PV_SBDIR/install"
 fi
 if [[ "$TARGETS" == "paraview-osmesa" || "$TARGETS" == "all" ]]; then
     package "paraview-osmesa-install" "$B/paraview-osmesa-install" "$B/paraview-osmesa-install/bin/pvserver" \
-        "$B/paraview-osmesa/paraview-build/install"
+        "$B/paraview-osmesa/$PVO_SBDIR/install"
 fi
 
 echo ""
