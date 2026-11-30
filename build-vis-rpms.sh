@@ -219,10 +219,12 @@ build_one() {
     # The binary package names and version these defines produce (e.g.
     # tacc-vtk-intel24-package/-modulefile 9.5.0), straight from the spec,
     # so the release lookup can't drift from what rpmbuild names them.
-    local nv names=() version="" n v
+    local nv names=() version="" n v extra
     nv="$(rpmspec -q --builtrpms --qf '%{NAME} %{VERSION}\n' "${base_defines[@]}" "$HERE/$spec" 2>/dev/null)"
-    while read -r n v; do
-        [[ -n "$n" ]] || continue
+    while read -r n v extra; do
+        # Only "NAME VERSION" lines: a site include can print to stdout while
+        # the spec is parsed (vista's prints comp_fam=gcc).
+        [[ -n "$v" && -z "$extra" && "$n" =~ ^[A-Za-z0-9._+-]+$ ]] || continue
         names+=("$n")
         version="$v"
     done <<< "$nv"
