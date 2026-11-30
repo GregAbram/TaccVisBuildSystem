@@ -79,6 +79,9 @@ Source0: paraview-install-%{tacc_system}.tar.gz
 Group: System Environment/Base
 
 %define debug_package %{nil}
+# Empty, as in TACC's spec template: the modulefile's whatis Version line
+# appends dbg, and while it was undefined the raw macro text showed up there.
+%define dbg           %{nil}
 %define _build_id_links none
 
 # Suppress the standard rpm build-root-policy scripts except stripping --
@@ -357,7 +360,9 @@ local pkg_dir           = "%{INSTALL_DIR}"
 -- behalf, leaving anything you loaded yourself alone. See
 -- Paraview/RPM-PACKAGING-NOTES.md.
 $PV_COMPILER_DEPENDS
-depends_on("qt6")
+-- Pinned to the Qt this was built against, so a newer qt6 installed
+-- alongside never becomes what this loads by default.
+depends_on("qt6/6.8.3")
 
 family("%{pkg_base_name}")
 -- priority: bin/ stays ahead of the python module's bin whatever the load
@@ -377,7 +382,6 @@ prepend_path{"PATH", pathJoin(pkg_dir, "bin"), priority=100}
 -- older stage.sh staging approach carried this into its generated wrapper,
 -- but this RPM modulefile never did.
 setenv(          "QT_QPA_FONTDIR",       "$QT_FONTDIR")
-prepend_path(    "MODULEPATH",         "%{MODULE_PREFIX}/%{pkg_base_name}%{pkg_version}/modulefiles")
 
 setenv( "%{MODULE_VAR}_DIR",            pkg_dir)
 setenv( "TACC_%{MODULE_VAR}_DIR",       pkg_dir)

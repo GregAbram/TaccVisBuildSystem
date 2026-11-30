@@ -105,6 +105,9 @@ Source0: qt6-%{tacc_system}.tar.gz
 Group: System Environment/Base
 
 %define debug_package %{nil}
+# Empty, as in TACC's spec template: the modulefile's whatis Version line
+# appends dbg, and while it was undefined the raw macro text showed up there.
+%define dbg           %{nil}
 %define _build_id_links none
 
 # Suppress the standard rpm build-root-policy scripts except stripping --
@@ -336,7 +339,9 @@ setenv(          "QT_QPA_FONTDIR",       "$QT_FONTDIR")
 -- below, so without this, find_package(VTK COMPONENTS GUISupportQt) fails
 -- inside VTK's own config (confirmed 2026-09-25 on ls6).
 prepend_path(    "CMAKE_PREFIX_PATH",   pkg_dir)
-prepend_path(    "MODULEPATH",         "%{MODULE_PREFIX}/%{pkg_base_name}%{pkg_version}/modulefiles")
+-- pkg-config: Qt6 ships lib/pkgconfig/Qt6*.pc (prefix already rewritten to
+-- this install dir). VTK/ParaView/VisIt install no .pc files, so only here.
+prepend_path(    "PKG_CONFIG_PATH",     pathJoin(pkg_dir, "lib/pkgconfig"))
 
 setenv( "%{MODULE_VAR}_DIR",            pkg_dir)
 setenv( "TACC_%{MODULE_VAR}_DIR",       pkg_dir)

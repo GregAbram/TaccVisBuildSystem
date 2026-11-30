@@ -98,6 +98,9 @@ Source0: visit-install-%{tacc_system}.tar.gz
 Group: System Environment/Base
 
 %define debug_package %{nil}
+# Empty, as in TACC's spec template: the modulefile's whatis Version line
+# appends dbg, and while it was undefined the raw macro text showed up there.
+%define dbg           %{nil}
 %define _build_id_links none
 
 # Suppress the standard rpm build-root-policy scripts except stripping --
@@ -392,7 +395,9 @@ $RUNTIME_DEPENDS
 -- VisIt's own compiler tree (intel24 on ls6). depends_on(), not load(),
 -- for the same independently-loaded-module reason as $RUNTIME_MODULES
 -- above.
-depends_on("qt6")
+-- Pinned to the Qt this was built against, so a newer qt6 installed
+-- alongside never becomes what this loads by default.
+depends_on("qt6/6.8.3")
 
 -- Create environment variables.
 local pkg_dir           = "%{INSTALL_DIR}"
@@ -414,7 +419,6 @@ setenv(          "QT_QPA_FONTDIR",       "$QT_FONTDIR")
 -- don't set LD_LIBRARY_PATH", and this project's own RPM-PACKAGING-
 -- NOTES.md point 4. Qt6's own core libs (no longer bundled) get their
 -- LD_LIBRARY_PATH from load("qt6") above instead, same as VTK/ParaView.
-prepend_path(    "MODULEPATH",         "%{MODULE_PREFIX}/%{pkg_base_name}%{pkg_version}/modulefiles")
 
 setenv( "%{MODULE_VAR}_DIR",            pkg_dir)
 setenv( "TACC_%{MODULE_VAR}_DIR",       pkg_dir)

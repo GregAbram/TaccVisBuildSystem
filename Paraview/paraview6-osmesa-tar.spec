@@ -85,6 +85,9 @@ Source0: paraview-osmesa-install-%{tacc_system}.tar.gz
 Group: System Environment/Base
 
 %define debug_package %{nil}
+# Empty, as in TACC's spec template: the modulefile's whatis Version line
+# appends dbg, and while it was undefined the raw macro text showed up there.
+%define dbg           %{nil}
 %define _build_id_links none
 
 # Suppress the standard rpm build-root-policy scripts except stripping --
@@ -317,7 +320,6 @@ prepend_path{"PATH", pathJoin(pkg_dir, "bin"), priority=100}
 -- instead of glyphs without it) -- harmless here even for headless
 -- server-side rendering, and cheap to keep consistent.
 setenv(          "QT_QPA_FONTDIR",       "$QT_FONTDIR")
-prepend_path(    "MODULEPATH",         "%{MODULE_PREFIX}/%{pkg_base_name}%{pkg_version}/modulefiles")
 
 setenv( "%{MODULE_VAR}_DIR",            pkg_dir)
 setenv( "TACC_%{MODULE_VAR}_DIR",       pkg_dir)

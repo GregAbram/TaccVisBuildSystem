@@ -93,6 +93,9 @@ Source0: vtk-install-%{tacc_system}.tar.gz
 Group: System Environment/Base
 
 %define debug_package %{nil}
+# Empty, as in TACC's spec template: the modulefile's whatis Version line
+# appends dbg, and while it was undefined the raw macro text showed up there.
+%define dbg           %{nil}
 %define _build_id_links none
 
 # Suppress the standard rpm build-root-policy scripts except stripping --
@@ -248,7 +251,9 @@ setenv("TACC_%{MODULE_VAR}_DEBUG","1")
 -- qt6 module's LD_LIBRARY_PATH. depends_on(), not load(): Lmod
 -- reference-counts depends_on(), so unloading vtk won't unload a qt6
 -- that something else (paraview, visit, the user) also needs.
-depends_on("qt6")
+-- Pinned to the Qt this was built against, so a newer qt6 installed
+-- alongside never becomes what this loads by default.
+depends_on("qt6/6.8.3")
 
 local pkg_dir           = "%{INSTALL_DIR}"
 
@@ -259,7 +264,6 @@ prepend_path(    "PATH",                pathJoin(pkg_dir, "bin"))
 -- CMAKE_PREFIX_PATH (not just VTK_DIR) so find_package(VTK) works; CMake
 -- searches <prefix>/lib64/cmake/vtk-9.5.
 prepend_path(    "CMAKE_PREFIX_PATH",   pkg_dir)
-prepend_path(    "MODULEPATH",         "%{MODULE_PREFIX}/%{pkg_base_name}%{pkg_version}/modulefiles")
 
 setenv( "%{MODULE_VAR}_DIR",            pkg_dir)
 setenv( "TACC_%{MODULE_VAR}_DIR",       pkg_dir)
