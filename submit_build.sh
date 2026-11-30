@@ -9,13 +9,27 @@
 # on the sbatch command line, which overrides build.slurm's own #SBATCH
 # -o/-e.
 #
-# Usage: bash submit_build.sh -p <queue> [-A <account>] [sbatch flags...]
-#        (always submits `build.sh all`; call sbatch directly on
-#        build.slurm if you need a single app instead)
+# Usage: bash submit_build.sh -p <queue> [-A <account>] [sbatch flags...] \
+#            [-- [app] [--stage-only|--no-stage]]
+#        Everything before -- goes to sbatch; everything after it goes to
+#        build.slurm (default: build and stage all). E.g. after a spec-only
+#        change: bash submit_build.sh -p normal -t 1:00:00 -- --stage-only
 
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+SBATCH_ARGS=()
+JOB_ARGS=()
+while [[ $# -gt 0 ]]; do
+    if [[ "$1" == "--" ]]; then
+        shift
+        JOB_ARGS=("$@")
+        break
+    fi
+    SBATCH_ARGS+=("$1")
+    shift
+done
 
 HN=$(hostname -f 2>/dev/null || hostname)
 if   echo "$HN" | grep -qi frontera;  then SYSTEM=frontera
@@ -29,5 +43,7 @@ else
     exit 1
 fi
 
-echo "submit_build.sh: detected SYSTEM=$SYSTEM, submitting..."
-exec sbatch -o "build-${SYSTEM}-%j.out" -e "build-${SYSTEM}-%j.err" "$@" "$HERE/build.slurm"
+echo "submit_build.sh: detected SYSTEM=$SYSTEM, submitting build.slurm ${JOB_ARGS[*]:-(all)}..."
+exec sbatch -o "build-${SYSTEM}-%j.out" -e "build-${SYSTEM}-%j.err" \
+    "${SBATCH_ARGS[@]+"${SBATCH_ARGS[@]}"}" "$HERE/build.slurm" \
+    "${JOB_ARGS[@]+"${JOB_ARGS[@]}"}"

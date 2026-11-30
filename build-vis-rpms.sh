@@ -21,6 +21,12 @@
 #   bash build-vis-rpms.sh [vtk|paraview|visit|qt6|mesagl|all]
 #   RELEASE_NUM=42 bash build-vis-rpms.sh          # override default Release: 0
 #   SYSTEM=ls6 bash build-vis-rpms.sh              # override hostname detection
+#   INSTALLED=/path/rpm-installed-ls6.txt bash build-vis-rpms.sh
+#       per-RPM release: installed release + 1 for the same name and version
+#       (an upgrade in place), else 0 (a new name, or a new version dir).
+#       The file is build.slurm's NAME/VERSION/RELEASE list from a compute
+#       node; RELEASE_NUM, if set, still wins. make-rpms.sh sets this.
+#   DRY_RUN=1 ...                                  # print what would be built
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # expected to be .../SPECS
@@ -65,8 +71,13 @@ command -v rpmbuild >/dev/null 2>&1 || {
 
 APP="$(echo "${1:-all}" | tr '[:upper:]' '[:lower:]')"
 
-DEFINE_RELEASE=()
-[[ -n "${RELEASE_NUM:-}" ]] && DEFINE_RELEASE=(--define "release_num $RELEASE_NUM")
+INSTALLED="${INSTALLED:-}"
+DRY_RUN="${DRY_RUN:-0}"
+if [[ -n "$INSTALLED" && ! -f "$INSTALLED" ]]; then
+    echo "ERROR: INSTALLED=$INSTALLED not found"
+    exit 1
+fi
+BUILT=()   # one "name-version-release  (replaces ...)" line per RPM, for the summary
 
 # ── compiler-defines.inc / mpi-defines.inc require an explicit is_* flag --
 # same values this repo's own package.sh uses for local test builds (see
@@ -198,13 +209,62 @@ build_one() {
         RC=1
         return
     fi
-    echo "[build-vis-rpms]   rpmbuild -bb $spec"
+    local base_defines=(
+        --define "_sourcedir $SOURCEDIR"
+        --define "_specdir $HERE"
+        --define "tacc_system $SYSTEM"
+        "${extra_defines[@]+"${extra_defines[@]}"}"
+    )
+
+    # The binary package names and version these defines produce (e.g.
+    # tacc-vtk-intel24-package/-modulefile 9.5.0), straight from the spec,
+    # so the release lookup can't drift from what rpmbuild names them.
+    local nv names=() version="" n v
+    nv="$(rpmspec -q --builtrpms --qf '%{NAME} %{VERSION}\n' "${base_defines[@]}" "$HERE/$spec" 2>/dev/null)"
+    while read -r n v; do
+        [[ -n "$n" ]] || continue
+        names+=("$n")
+        version="$v"
+    done <<< "$nv"
+    if [[ ${#names[@]} -eq 0 ]]; then
+        echo "[build-vis-rpms]   ERROR: rpmspec could not parse $spec"
+        RC=1
+        return
+    fi
+
+    # Release: RELEASE_NUM if set; else installed release + 1 for any of
+    # these names at this version; else 0. Installed releases carry the
+    # dist tag (1.el8) -- only the leading number counts.
+    local release=0 replaces="" max=-1 line r
+    if [[ -n "${RELEASE_NUM:-}" ]]; then
+        release="$RELEASE_NUM"
+    elif [[ -n "$INSTALLED" ]]; then
+        for n in "${names[@]}"; do
+            while IFS=$'\t' read -r line v r; do
+                [[ "$line" == "$n" && "$v" == "$version" ]] || continue
+                r="${r%%.*}"
+                [[ "$r" =~ ^[0-9]+$ ]] || continue
+                (( r > max )) && max=$r
+            done < <(grep -v '^#' "$INSTALLED")
+        done
+        if (( max >= 0 )); then
+            release=$((max + 1))
+            replaces="  (replaces $version-$max)"
+        fi
+    fi
+
+    for n in "${names[@]}"; do
+        BUILT+=("$n-$version-$release$replaces")
+    done
+
+    if [[ "$DRY_RUN" == "1" ]]; then
+        echo "[build-vis-rpms]   would build $spec as release $release: ${names[*]}"
+        return
+    fi
+    echo "[build-vis-rpms]   rpmbuild -bb $spec (release $release)"
     rpmbuild -bb \
-        --define "_sourcedir $SOURCEDIR" \
-        --define "_specdir $HERE" \
-        --define "tacc_system $SYSTEM" \
-        "${extra_defines[@]+"${extra_defines[@]}"}" \
-        "${DEFINE_RELEASE[@]+"${DEFINE_RELEASE[@]}"}" \
+        "${base_defines[@]}" \
+        --define "release_num $release" \
         "$HERE/$spec" || RC=1
 }
 
@@ -271,5 +331,13 @@ case "$APP" in
 esac
 
 echo ""
+if [[ ${#BUILT[@]} -gt 0 ]]; then
+    if [[ "$DRY_RUN" == "1" ]]; then
+        echo "[build-vis-rpms] Would build:"
+    else
+        echo "[build-vis-rpms] Built (install list):"
+    fi
+    printf '  %s\n' "${BUILT[@]}"
+fi
 echo "[build-vis-rpms] Done: $SYSTEM/$APP (exit $RC)"
 exit $RC

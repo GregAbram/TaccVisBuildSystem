@@ -19,3 +19,7 @@ install/**/*
 # each site's real RPM SPECS dir when needed.
 incs/
 incs.tar
+
+# build.slurm writes each system's compute-node installed tacc-* RPM list here
+# for make-rpms.sh; local state, not source.
+rpm-installed-*.txt

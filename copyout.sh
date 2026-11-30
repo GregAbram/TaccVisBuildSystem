@@ -14,7 +14,18 @@
 #   bash copyout.sh /some/other/topdir      # positional overrides RPMDIR/default
 #   SYSTEM=ls6 bash copyout.sh              # override system detection
 #   RPMDIR=/some/other/topdir bash copyout.sh
+#   bash copyout.sh --specs-only            # specs/vis-apps.inc/script, no tarballs
 set -euo pipefail
+
+SPECS_ONLY=0
+POS=()
+for a in "$@"; do
+    case "$a" in
+        --specs-only) SPECS_ONLY=1 ;;
+        *)            POS+=("$a") ;;
+    esac
+done
+set -- "${POS[@]+"${POS[@]}"}"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -45,7 +56,7 @@ cd "$HERE"
 
 for i in $(find . -maxdepth 4 -iname '*tarball*' -type d); do
     for j in "$i"/*.gz; do
-        [[ -e "$j" ]] || continue
+        [[ -e "$j" && "$SPECS_ONLY" -eq 0 ]] || continue
         cp -v "$j" "$SOURCES/"
     done
     for j in "$i"/*.spec; do
