@@ -284,7 +284,7 @@ to land in every copy by hand).
 | System | OS | Arch | MPI (Qt6/ParaView/VTK build) | Build compiler |
 |---|---|---|---|---|
 | Frontera | RHEL 7 | x86_64 | Intel MPI 21.9 | gcc/13.2.0 |
-| Lonestar6 (ls6) | Rocky 8 | x86_64 | Intel MPI 21.12 | gcc/13.2.0 |
+| Lonestar6 (ls6) | Rocky 8 | x86_64 | impi/21.12 under intel/24.1 (ParaView, from 2026-11-09) | gcc/13.2.0 (ParaView via intel/24.1's gcc backend) |
 | Stampede3 | Rocky 9 (see note) | x86_64 | impi/21.11 under intel/24.0 (ParaView, from 2026-10-23; was impi/21.9 under gcc/13.2.0); OpenMPI 5.0.8 (Qt6 only, historical) | gcc/13.2.0 (ParaView/VTK via intel/24.0's gcc backend) |
 | Vista | Rocky 9 | aarch64 (GH200) | OpenMPI 5.0.5 | gcc/13.2.0 |
 
@@ -533,6 +533,17 @@ touching VTK on a system for the first time).
   into three packages (`lz4`, `lz4-devel`, `lz4-libs`) same as Rocky 9;
   `lz4-devel`'s `liblz4.so` symlink dangles without the separate
   `lz4-libs` payload. `setup_deps.sh` fetches it explicitly.
+- **ParaView builds and packages under `intel/24.1` + `impi/21.12`, not
+  `gcc/13.2.0` + `impi/21.12` (2026-11-09)** -- the same problem and fix as
+  Stampede3's (below). On ls6 `impi/21.12` only exists under `intel/24.1`
+  (`gcc/13.2.0` offers `impi/19.0.9` and `impi/21.18`), so `ls6.env`'s
+  `module load gcc/13.2.0 ... impi/21.12` fails and the gcc13_2/impi21
+  `paraview-osmesa` modulefile's `depends_on("impi/21.12")` could never load.
+  The October build had already linked intel24.1's impi 2021.12 (`mpigxx`)
+  with gcc 13.2.0, which `intel/24.1` puts on `PATH`, so the existing
+  installs only need repackaging into `intel24` (`is_intel241`), not a rebuild;
+  `ls6.env` now loads `intel/24.1`, strips the oneAPI paths and sets
+  `I_MPI_CC/CXX/FC` to gcc like `stampede3.env`.
 - **Intel's bundled Python leaks onto `PATH`** — `intel/19.1.1` can put an
   older-Cython intelpython dir ahead of build_visit's own Python;
   `visit.bld` strips it.

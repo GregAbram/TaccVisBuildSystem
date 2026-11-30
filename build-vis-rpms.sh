@@ -136,8 +136,16 @@ esac
 # stampede3.env now builds under intel/24.0 + impi/21.11 -- still gcc 13.2.0,
 # which intel/24.0 puts on PATH -- and the default intel/24.0 + impi/21.11
 # makes intel24/impi21 visible.
+#
+# ls6 (2026-11-09): is_intel241 (-> intel24/impi21), same reason. ls6's
+# impi/21.12 exists only under intel/24.1 (gcc/13.2.0 offers impi/19.0.9 and
+# 21.18), so the gcc13_2/impi21 modulefile's depends_on("impi/21.12") could
+# never load. The build already linked intel24.1's impi 2021.12 with gcc
+# 13.2.0, which intel/24.1 puts on PATH; Paraview/ls6/ls6.env now loads
+# intel/24.1 explicitly.
 case "$SYSTEM" in
     vista)     PVO_COMPILER_DEFINE=(--define 'is_gcc142 1') ;;
+    ls6)       PVO_COMPILER_DEFINE=(--define 'is_intel241 1') ;;
     stampede3) PVO_COMPILER_DEFINE=(--define 'is_intel240 1') ;;
     *)         PVO_COMPILER_DEFINE=("${COMPILER_DEFINE[@]}") ;;
 esac
@@ -148,9 +156,12 @@ esac
 # gcc/14.2.0 users and split from paraview-osmesa. Its qt6 dependency is
 # RPM-built into gcc14 too (VIS_TREES).
 # stampede3 follows paraview-osmesa into intel24 the same way (2026-10-23),
-# so the two variants never sit under different compiler families.
+# so the two variants never sit under different compiler families; ls6
+# follows into intel24 (is_intel241) the same way (2026-11-09). qt6 is
+# already RPM-built into intel24 on both (VIS_TREES).
 case "$SYSTEM" in
     vista)     PV_COMPILER_DEFINE=(--define 'is_gcc142 1') ;;
+    ls6)       PV_COMPILER_DEFINE=(--define 'is_intel241 1') ;;
     stampede3) PV_COMPILER_DEFINE=(--define 'is_intel240 1') ;;
     *)         PV_COMPILER_DEFINE=("${COMPILER_DEFINE[@]}") ;;
 esac

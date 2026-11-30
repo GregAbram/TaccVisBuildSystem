@@ -22,8 +22,7 @@
 # always loaded when its modulefile is visible) -- harmless, but a
 # candidate for removal. Except on vista, where both ParaView variants
 # live in the gcc14 tree (2026-10-06) and their specs skip this guard
-# instead -- there it would swap gcc/14.2.0 users to 13.2.0. Note the ls6
-# list lacks intel/26.1.
+# instead -- there it would swap gcc/14.2.0 users to 13.2.0.
 #
 # NOT used by visit-tar.spec: VisIt's own per-system runtime-module set
 # (RUNTIME_MODULES) solves a different problem -- replicating the exact
@@ -33,7 +32,9 @@
 # table would be the wrong abstraction.
 case $TACC_SYSTEM in
   frontera)  VISAPPS_COMPILER="gcc/13.2.0"; VISAPPS_COMPILER_ISLOADED_CHECK='isloaded("gcc/13.2.0")' ;;
-  ls6)       VISAPPS_COMPILER="gcc/13.2.0"; VISAPPS_COMPILER_ISLOADED_CHECK='isloaded("gcc/13.2.0") or isloaded("intel/24.1")' ;;
+  # ls6 (2026-11-09): same as stampede3 -- both ParaView variants live in
+  # intel24 (built with intel/24.1's gcc 13.2.0 backend).
+  ls6)       VISAPPS_COMPILER="intel/24.1"; VISAPPS_COMPILER_ISLOADED_CHECK='isloaded("intel/24.1")' ;;
   # stampede3 (2026-10-23): both ParaView variants live in the intel24 tree
   # (built with intel/24.0's gcc 13.2.0 backend), so intel/24.0 is the
   # compiler; a gcc/13.2.0 fallback would swap it out and hide the package.

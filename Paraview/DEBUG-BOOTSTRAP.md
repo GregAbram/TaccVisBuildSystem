@@ -98,7 +98,7 @@ BUILD="$TREE/build/$SYSTEM"
 
 **Frontera:** `gcc/13.2.0 cmake/3.29.5 impi/21.9.0` (qt6.bld overrides to `cmake/3.24.2`)
 
-**ls6:** `gcc/13.2.0 cmake/3.31.5 impi/21.12 python/3.12.11`
+**ls6:** `intel/24.1 cmake/3.31.5 impi/21.12 python/3.12.11` with `CC=gcc CXX=g++` (gcc 13.2.0 via intel/24.1; oneAPI paths stripped -- see `ls6/ls6.env`; was `gcc/13.2.0 ...` until 2026-11-09)
 
 **Stampede3:** `intel/24.0 cmake/3.31.9 impi/21.11 python/3.12.11` with `CC=gcc CXX=g++` (gcc 13.2.0 via intel/24.0; oneAPI paths stripped -- see `stampede3/stampede3.env`)
 

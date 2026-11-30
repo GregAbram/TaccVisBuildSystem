@@ -230,19 +230,23 @@ esac
 # ParaView GUI follows it on vista (2026-10-06, PV_COMPILER_DEFINE).
 # stampede3 (2026-10-23): both in intel24 (is_intel240) -- built under
 # intel/24.0 + impi/21.11 since compute nodes have no impi under gcc/13.2.0;
-# see build-vis-rpms.sh's PVO_COMPILER_DEFINE comment.
+# see build-vis-rpms.sh's PVO_COMPILER_DEFINE comment. ls6 (2026-11-09):
+# both in intel24 (is_intel241) -- impi/21.12 only loads under intel/24.1.
 case "$SYSTEM" in
     vista)     _LM_PVO_COMP=gcc14;   _LM_PV_COMP=gcc14 ;;
     stampede3) _LM_PVO_COMP=intel24; _LM_PV_COMP=intel24 ;;
+    ls6)       _LM_PVO_COMP=intel24; _LM_PV_COMP=intel24 ;;
     *)         _LM_PVO_COMP="$_LM_COMP"; _LM_PV_COMP="$_LM_COMP" ;;
 esac
 
-# ParaView's compiler: what makes its tree visible. intel/24.0 on stampede3
-# (its gcc 13.2.0 backend is what ParaView was built with); elsewhere the
-# same guarded gcc/13.2.0 load as qt6.
+# ParaView's compiler: what makes its tree visible. intel/24.0 on stampede3,
+# intel/24.1 on ls6 (their gcc 13.2.0 backend is what ParaView was built
+# with); elsewhere the same guarded gcc/13.2.0 load as qt6.
 _lm_load_pv_compiler() {
     if [[ "$SYSTEM" == "stampede3" ]]; then
         module is-loaded intel/24.0 2>/dev/null || module load intel/24.0
+    elif [[ "$SYSTEM" == "ls6" ]]; then
+        module is-loaded intel/24.1 2>/dev/null || module load intel/24.1
     else
         _lm_load_qt6_compiler
     fi
@@ -410,7 +414,8 @@ case "$_LM_APP" in
         if [[ "$SYSTEM" == "vista" ]]; then
             _lm_load_vista_mpi_prereqs
         else
-            # Compiler first: under intel/24.0 (stampede3) impi/21.11 only
+            # Compiler first: under intel/24.0 (stampede3) impi/21.11 and
+            # under intel/24.1 (ls6) impi/21.12 only
             # becomes loadable once the compiler is.
             _lm_load_pv_compiler
             module load "$_LM_MPI"
