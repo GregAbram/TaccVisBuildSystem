@@ -52,14 +52,14 @@ for i in $(find . -maxdepth 4 -iname '*tarball*' -type d); do
         [[ -e "$j" ]] || continue
         cp -v "$j" "$SPECS/"
     done
-    # vis-apps.inc (staged alongside qt6/paraview's spec by stage-rpm.sh) --
-    # qt6-tar.spec/paraview6-tar.spec/paraview6-osmesa-tar.spec %include it,
-    # so rpmbuild needs it sitting in SPECS/ too, same as the specs
-    # themselves.
-    for j in "$i"/*.inc; do
-        [[ -e "$j" ]] || continue
-        cp -v "$j" "$SPECS/"
-    done
 done
 
+# vis-apps.inc: paraview6-tar.spec/paraview6-osmesa-tar.spec %include it, so
+# rpmbuild needs it in SPECS/ too. Copied from the repo root, not from any
+# staged rpm-tarballs/ dir (2026-11-09): stampede3 still had a Sept 23 copy
+# in Qt6/rpm-tarballs/ (from before qt6 stopped using it), and since find
+# visits Qt6/ after Paraview/ it overwrote the current one -- the Oct 27
+# intel24 ParaView RPMs got the old gcc/13.2.0 compiler guard and swapped
+# intel/24.0 out on load.
+cp -v vis-apps.inc "$SPECS/"
 cp -v build-vis-rpms.sh "$SPECS/"
